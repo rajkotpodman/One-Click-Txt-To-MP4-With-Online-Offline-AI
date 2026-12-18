@@ -1,0 +1,8 @@
+pydantic>=2.7.0
+numpy>=1.26.0
+soundfile>=0.12.1
+kokoro-onnx>=0.6.0
+faster-whisper>=1.2.0
+jiwer>=3.0.4
+gradio>=5.0.0
+pytest>=8.0.0

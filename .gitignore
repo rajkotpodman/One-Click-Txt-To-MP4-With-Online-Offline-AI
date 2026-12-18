@@ -1,0 +1,29 @@
+# Secrets & Credentials
+.env
+*.key
+kaggle.json
+
+# Virtual Environments
+venv/
+.venv/
+
+# Python Cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Models, Outputs & Workspace
+models/
+outputs/
+workspace/
+
+# Audio & Model Artifacts
+*.wav
+*.mp3
+*.m4b
+*.flac
+*.onnx
+*.bin
+*.safetensors
+*.gguf
+*.pt
