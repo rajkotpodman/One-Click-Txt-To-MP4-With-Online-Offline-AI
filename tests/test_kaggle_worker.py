@@ -19,13 +19,13 @@ from openaudiodrama.tts.voxcpm2_engine import (
 
 def test_gpu_engines_import_and_raise_actionable_error_without_gpu_deps(tmp_path: Path):
     tts = VoxCPM2GPUEngine()
-    bgm = AceStepBGMEngine()
+    bgm_strict = AceStepBGMEngine(fallback_procedural=False)
 
     with pytest.raises(RuntimeError, match="VoxCPM2GPUEngine requires"):
         tts.synthesize("Hello", "narrator", "neutral", tmp_path / "out.wav")
 
     with pytest.raises(RuntimeError, match="AceStepBGMEngine requires"):
-        bgm.generate_bgm("melancholic", 15.0, tmp_path / "bgm.wav")
+        bgm_strict.generate_bgm("melancholic", 15.0, tmp_path / "bgm.wav")
 
 
 def test_kaggle_notebook_is_valid_nbformat_v4():

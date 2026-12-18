@@ -5,7 +5,8 @@ import jiwer
 import numpy as np
 import soundfile as sf
 
-from openaudiodrama.audio.bgm_engine import ProceduralAmbientBGMEngine
+from openaudiodrama.audio.acestep_bgm import AceStepBGMEngine
+from openaudiodrama.audio.bgm_engine import ProceduralAmbientBGMEngine, get_bgm_engine
 from openaudiodrama.audio.ffmpeg_utils import get_ffmpeg_bin, verify_ffmpeg_capabilities
 from openaudiodrama.audio.mixer_master import mix_and_master
 from openaudiodrama.qc.text_norm import normalize_for_wer
@@ -145,3 +146,59 @@ def test_mix_and_master_and_sidechain_ducking(tmp_path: Path):
     rms_during_speech = float(np.sqrt(np.mean(ducked[int(0.2 * sr) : int(0.8 * sr)] ** 2)))
     rms_during_pause = float(np.sqrt(np.mean(ducked[int(1.6 * sr) : int(1.9 * sr)] ** 2)))
     assert rms_during_speech < rms_during_pause * 0.6
+
+
+def test_acestep_engine_selection_lora_forwarding_and_safe_fallback(
+    tmp_path: Path, monkeypatch, capsys
+):
+    selected = get_bgm_engine("acestep_gpu")
+    assert isinstance(selected, AceStepBGMEngine)
+
+    # 1. Graceful fallback when GPU/ACE-Step deps are unavailable
+    fallback_wav = tmp_path / "fallback.wav"
+    out = selected.generate_bgm("melancholic slow piano", duration_sec=2.0, output_path=fallback_wav, lora=None, seed=7)
+    assert out == fallback_wav
+    assert fallback_wav.exists()
+    info = sf.info(str(fallback_wav))
+    assert info.samplerate == 48000
+    assert info.channels == 2
+    assert "Falling back to ProceduralAmbientBGMEngine" in capsys.readouterr().out
+
+    # 2. Fake pipeline + fake torch to verify lora=None vs lora forwarding
+    import sys
+    import types
+
+    calls = {"load_lora": [], "pipe_calls": []}
+
+    class _FakePipe:
+        def load_lora(self, lora_path: str) -> None:
+            calls["load_lora"].append(lora_path)
+
+        def __call__(self, **kwargs):
+            calls["pipe_calls"].append(kwargs)
+            return np.zeros((2, 48000), dtype=np.float32)
+
+    fake_torch = types.SimpleNamespace(
+        manual_seed=lambda s: None,
+        cuda=types.SimpleNamespace(is_available=lambda: False, manual_seed_all=lambda s: None),
+    )
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+
+    engine = AceStepBGMEngine()
+    engine._pipeline = _FakePipe()
+
+    base_wav = tmp_path / "base.wav"
+    engine.generate_bgm("warm ambient", 20.0, base_wav, lora=None, seed=11)
+    assert calls["load_lora"] == []
+    assert calls["pipe_calls"][-1]["manual_seeds"] == [11]
+
+    lora_wav = tmp_path / "lora.wav"
+    engine.generate_bgm(
+        "melancholic",
+        20.0,
+        lora_wav,
+        lora="rajkotpodman/acestep-1.5-custom-lora-sad-english-song",
+        seed=12,
+    )
+    assert calls["load_lora"] == ["rajkotpodman/acestep-1.5-custom-lora-sad-english-song"]
+    assert calls["pipe_calls"][-1]["manual_seeds"] == [12]
