@@ -2,11 +2,11 @@
 title: OpenAudioDrama Studio
 emoji: 🎙️
 colorFrom: indigo
-colorTo: slate
+colorTo: gray
 sdk: static
 pinned: false
 license: mit
-short_description: Interactive A/B AudioDrama Showcase - Emotion TTS, Whisper Auto-QC, and Sidechain-Ducked BGM
+short_description: Interactive A/B AudioDrama Showcase (TTS + QC + BGM)
 ---
 
 # OpenAudioDrama Studio (Interactive Showcase)

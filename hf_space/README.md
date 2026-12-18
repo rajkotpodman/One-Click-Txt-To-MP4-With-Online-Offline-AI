@@ -2,11 +2,11 @@
 title: OpenAudioDrama Studio
 emoji: 🎙️
 colorFrom: indigo
-colorTo: slate
+colorTo: gray
 sdk: gradio
 app_file: app.py
 license: mit
-short_description: Scene-aware Emotion TTS, Whisper Auto-QC, and Sidechain-Ducked BGM
+short_description: Scene-aware Emotion TTS, Whisper QC, and Ducked BGM
 ---
 
 # OpenAudioDrama Studio (Live CPU Demo)
