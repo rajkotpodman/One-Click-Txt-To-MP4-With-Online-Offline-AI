@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openaudiodrama"
+version = "1.0.0"
+description = "Production-grade, MIT-licensed open-source AudioDrama & Audiobook Studio (8 GB CPU Draft + Kaggle T4 Studio GPU)"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+  { name = "Jignesh Kariya (rajkotpodman)" }
+]
+dependencies = [
+  "pydantic>=2.7.0",
+  "numpy>=1.26.0",
+  "soundfile>=0.12.1",
+  "kokoro-onnx>=0.4.0",
+  "faster-whisper>=1.1.0",
+  "jiwer>=3.0.4",
+  "imageio-ffmpeg>=0.5.1",
+  "gradio>=5.0.0",
+]
+
+[project.scripts]
+openaudiodrama = "openaudiodrama.pipeline:main"
+openaudiodrama-ui = "app.studio_ui:main"
+
+[tool.setuptools.packages.find]
+include = ["openaudiodrama*", "app*", "kaggle_worker*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

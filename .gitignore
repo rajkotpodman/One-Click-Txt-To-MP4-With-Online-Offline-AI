@@ -27,3 +27,7 @@ workspace/
 *.safetensors
 *.gguf
 *.pt
+
+# Allow compact showcase samples in samples/audio/
+!samples/audio/*.mp3
+!samples/audio/*.srt
