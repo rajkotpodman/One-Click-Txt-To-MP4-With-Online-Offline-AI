@@ -112,8 +112,10 @@ class VoxCPM2GPUEngine(BaseTTSEngine):
         anchor_wav: Optional[Path],
         anchor_text: Optional[str],
         fallback_text: str,
+        language: str = "en",
     ) -> Tuple[Optional[Path], Optional[str]]:
-        key = _speaker_slug(speaker)
+        lang_prefix = _speaker_slug(language or "en")
+        key = f"{lang_prefix}_{_speaker_slug(speaker)}"
         if anchor_wav is not None and Path(anchor_wav).exists():
             wav_p = Path(anchor_wav)
             txt = (anchor_text or fallback_text).strip()
@@ -147,6 +149,7 @@ class VoxCPM2GPUEngine(BaseTTSEngine):
         speed_multiplier: float = 1.0,
         anchor_wav: Optional[Path] = None,
         anchor_text: Optional[str] = None,
+        language: str = "en",
     ) -> Path:
         output_path = Path(output_path)
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -169,6 +172,7 @@ class VoxCPM2GPUEngine(BaseTTSEngine):
             anchor_wav=anchor_wav,
             anchor_text=anchor_text,
             fallback_text=design_prompt,
+            language=language,
         )
 
         gen_fn = getattr(model, "generate", None) or getattr(model, "_generate")
@@ -194,7 +198,7 @@ class VoxCPM2GPUEngine(BaseTTSEngine):
         sf.write(str(output_path), audio, int(sample_rate or 44100), subtype="PCM_16")
 
         if resolved_wav is None and self.anchor_dir is not None:
-            key = _speaker_slug(speaker)
+            key = f"{_speaker_slug(language or 'en')}_{_speaker_slug(speaker)}"
             self.anchor_dir.mkdir(parents=True, exist_ok=True)
             cached_wav = self.anchor_dir / f"{key}.wav"
             cached_txt = self.anchor_dir / f"{key}.txt"

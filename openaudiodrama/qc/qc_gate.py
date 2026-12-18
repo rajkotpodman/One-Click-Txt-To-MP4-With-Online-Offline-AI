@@ -11,6 +11,7 @@ import jiwer
 import numpy as np
 import soundfile as sf
 
+from openaudiodrama.plugins.language_plugin import get_language_plugin
 from openaudiodrama.qc.text_norm import normalize_for_wer
 from openaudiodrama.schema import StoryManifest
 from openaudiodrama.tts.base import BaseTTSEngine, DummyTTSEngine
@@ -24,7 +25,7 @@ class BaseTranscriber(ABC):
     """Abstract base class for ASR verification backends."""
 
     @abstractmethod
-    def transcribe(self, audio_path: Path) -> str:
+    def transcribe(self, audio_path: Path, language: Optional[str] = None) -> str:
         """Transcribe an audio file and return its text."""
 
 
@@ -35,7 +36,7 @@ class DummyTranscriber(BaseTranscriber):
         self._responses = list(responses)
         self._index = 0
 
-    def transcribe(self, audio_path: Path) -> str:
+    def transcribe(self, audio_path: Path, language: Optional[str] = None) -> str:
         if not self._responses:
             return ""
         idx = min(self._index, len(self._responses) - 1)
@@ -52,11 +53,13 @@ class FasterWhisperTranscriber(BaseTranscriber):
         device: str = "cpu",
         compute_type: str = "int8",
         cpu_threads: int = 4,
+        language: Optional[str] = None,
     ) -> None:
         self.model_size = model_size
         self.device = device
         self.compute_type = compute_type
         self.cpu_threads = cpu_threads
+        self.language = language
         self._model = None
 
     def _get_model(self):
@@ -71,10 +74,15 @@ class FasterWhisperTranscriber(BaseTranscriber):
             )
         return self._model
 
-    def transcribe(self, audio_path: Path) -> str:
+    def transcribe(self, audio_path: Path, language: Optional[str] = None) -> str:
         model = self._get_model()
         audio_16k = _load_audio_16k_mono(audio_path)
-        segments, _ = model.transcribe(audio_16k, vad_filter=True)
+        active_lang = language or self.language
+        if active_lang:
+            whisper_lang = get_language_plugin(active_lang).whisper_lang
+            segments, _ = model.transcribe(audio_16k, vad_filter=True, language=whisper_lang)
+        else:
+            segments, _ = model.transcribe(audio_16k, vad_filter=True)
         return " ".join(seg.text.strip() for seg in segments if seg.text.strip()).strip()
 
 
@@ -99,14 +107,17 @@ def _resolve_audio_path(audio_path: Optional[str]) -> Optional[Path]:
 
 
 def _compute_wer_and_duration(
-    ref_text: str, audio_path: Path, transcriber: BaseTranscriber
+    ref_text: str,
+    audio_path: Path,
+    transcriber: BaseTranscriber,
+    language: Optional[str] = None,
 ) -> tuple[float, float, str]:
     info = sf.info(str(audio_path))
     duration = float(info.duration)
     if duration <= _MIN_AUDIO_DURATION_SEC:
         return 1.0, duration, ""
 
-    transcript = transcriber.transcribe(audio_path)
+    transcript = transcriber.transcribe(audio_path, language=language)
     ref_norm = normalize_for_wer(ref_text)
     hyp_norm = normalize_for_wer(transcript)
 
@@ -145,7 +156,7 @@ def run_qc_pipeline(
                 continue
 
             best_wer, _, best_transcript = _compute_wer_and_duration(
-                line.text, audio_file, active_transcriber
+                line.text, audio_file, active_transcriber, language=manifest.language
             )
             best_is_original = True
             best_tmp_path: Optional[Path] = None
@@ -191,7 +202,7 @@ def run_qc_pipeline(
                         line.attempts += 1
 
                         retry_wer, _, retry_transcript = _compute_wer_and_duration(
-                            line.text, tmp_wav, active_transcriber
+                            line.text, tmp_wav, active_transcriber, language=manifest.language
                         )
                         print(
                             f"[QC RETRY] {scene.scene_id}/{line.id} "

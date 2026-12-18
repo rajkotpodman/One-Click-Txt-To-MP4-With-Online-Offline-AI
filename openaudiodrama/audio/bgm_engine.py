@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 import numpy as np
 import soundfile as sf
@@ -41,21 +41,22 @@ def _one_pole_lowpass(stereo: np.ndarray, sr: int, cutoff_hz: float) -> np.ndarr
 
 
 class ProceduralAmbientBGMEngine(BaseBGMEngine):
-    """Lightweight CPU-only procedural 48kHz stereo hum-free ambient pad generator."""
+    """Lightweight CPU-only procedural 48kHz stereo hum-free ambient note/arpeggio generator."""
 
     SAMPLE_RATE = 48000
 
     @staticmethod
-    def _select_profile(mood: str) -> tuple[List[float], float, float]:
+    def _select_mood_pattern(mood: str) -> Tuple[str, List[float], float, float, float]:
+        """Return (mode, note_freqs, step_sec, decay_sec, cutoff_hz) without continuous hum."""
         lowered = mood.lower()
         if any(k in lowered for k in ("melancholic", "rain", "sad", "grief", "piano")):
-            # Am9 slow melancholic pad
-            return [110.0, 164.81, 220.0, 261.63, 329.63], 0.14, 950.0
+            # Slow Am9 minor chord & gentle plucked notes
+            return ("sad", [220.0, 261.63, 329.63, 392.0, 246.94, 196.0], 1.15, 1.4, 1100.0)
         if any(k in lowered for k in ("tense", "dark", "footsteps", "locked", "danger", "strings")):
-            # Dark D minor/tritone pulsing drone
-            return [73.42, 110.0, 146.83, 207.65], 0.38, 750.0
-        # Warm Cmaj9 cinematic pad
-        return [130.81, 196.0, 246.94, 293.66, 329.63], 0.10, 1100.0
+            # Suspense D minor / tritone arpeggio + subtle gated low pulse
+            return ("tense", [146.83, 174.61, 207.65, 220.0, 174.61, 130.81], 0.42, 0.55, 950.0)
+        # Warm Cmaj9 cinematic arpeggio
+        return ("warm", [261.63, 329.63, 392.0, 493.88, 293.66, 392.0], 0.85, 1.1, 1250.0)
 
     def generate_bgm(
         self,
@@ -70,32 +71,54 @@ class ProceduralAmbientBGMEngine(BaseBGMEngine):
 
         dur = max(1.0, float(duration_sec))
         num_samples = int(round(dur * self.SAMPLE_RATE))
-        t = np.linspace(0.0, dur, num_samples, endpoint=False, dtype=np.float32)
-
-        freqs, pulse_hz, cutoff_hz = self._select_profile(mood)
-        rng = np.random.default_rng(seed)
+        mode, notes, step_sec, decay_sec, cutoff_hz = self._select_mood_pattern(mood)
 
         left = np.zeros(num_samples, dtype=np.float32)
         right = np.zeros(num_samples, dtype=np.float32)
 
-        for idx, freq in enumerate(freqs):
-            detune = 1.0 + (0.0025 if idx % 2 == 0 else -0.0025)
-            phase_l = float(rng.uniform(0.0, 2.0 * np.pi))
-            phase_r = float(rng.uniform(0.0, 2.0 * np.pi))
-            weight = 1.0 / (1.0 + 0.35 * idx)
+        step_samples = max(1, int(round(step_sec * self.SAMPLE_RATE)))
+        note_len = int(round(decay_sec * self.SAMPLE_RATE))
+        attack_samples = max(1, int(round(0.025 * self.SAMPLE_RATE)))
 
-            left += weight * np.sin(2.0 * np.pi * freq * t + phase_l)
-            right += weight * np.sin(2.0 * np.pi * (freq * detune) * t + phase_r)
+        t_note = np.linspace(0.0, decay_sec, note_len, endpoint=False, dtype=np.float32)
+        env = np.exp(-3.8 * t_note / max(0.1, decay_sec)).astype(np.float32)
+        env[: min(attack_samples, note_len)] *= np.linspace(
+            0.0, 1.0, min(attack_samples, note_len), dtype=np.float32
+        )
 
-        # Gentle LFO movement
-        lfo = 0.78 + 0.22 * np.sin(2.0 * np.pi * pulse_hz * t)
-        stereo = np.stack([left * lfo, right * lfo], axis=-1).astype(np.float32)
+        rng = np.random.default_rng(seed)
+        step_idx = 0
+        pos = 0
+        while pos < num_samples:
+            freq = notes[step_idx % len(notes)]
+            end = min(num_samples, pos + note_len)
+            seg_len = end - pos
+            seg_t = t_note[:seg_len]
+            seg_env = env[:seg_len]
 
-        # Warm low-pass so BGM never masks vocal clarity
+            # Warm fundamental + gentle octave/fifth harmonic (no continuous hum)
+            tone = (
+                0.75 * np.sin(2.0 * np.pi * freq * seg_t)
+                + 0.25 * np.sin(2.0 * np.pi * (freq * 2.0) * seg_t)
+            ) * seg_env
+
+            if mode == "tense" and step_idx % 2 == 0:
+                # Subtle gated low pulse on downbeats
+                pulse_env = np.exp(-8.0 * seg_t).astype(np.float32)
+                tone += 0.35 * np.sin(2.0 * np.pi * (freq * 0.5) * seg_t) * pulse_env
+
+            pan = 0.5 + float(rng.uniform(-0.22, 0.22))
+            left[pos:end] += tone * (1.0 - pan)
+            right[pos:end] += tone * pan
+
+            pos += step_samples
+            step_idx += 1
+
+        stereo = np.stack([left, right], axis=-1).astype(np.float32)
         stereo = _one_pole_lowpass(stereo, self.SAMPLE_RATE, cutoff_hz=cutoff_hz)
 
-        # Smooth fade-in and fade-out
-        fade_samples = min(int(1.0 * self.SAMPLE_RATE), num_samples // 4)
+        # Smooth outer fade-in / fade-out
+        fade_samples = min(int(0.8 * self.SAMPLE_RATE), num_samples // 4)
         if fade_samples > 0:
             ramp_in = np.linspace(0.0, 1.0, fade_samples, dtype=np.float32)[:, None]
             ramp_out = np.linspace(1.0, 0.0, fade_samples, dtype=np.float32)[:, None]
