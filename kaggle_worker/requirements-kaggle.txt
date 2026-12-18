@@ -1,0 +1,10 @@
+pydantic>=2.7.0
+numpy>=1.26.0
+soundfile>=0.12.1
+kokoro-onnx>=0.6.0
+faster-whisper>=1.1.0
+jiwer>=3.0.4
+imageio-ffmpeg>=0.5.1
+voxcpm
+# Optional Studio BGM (clone & install on Kaggle T4):
+# git clone https://github.com/ace-step/ACE-Step-1.5.git && pip install -e ACE-Step-1.5

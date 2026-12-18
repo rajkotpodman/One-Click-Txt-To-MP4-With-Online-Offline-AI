@@ -6,17 +6,14 @@ import subprocess
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from openaudiodrama.audio.bgm_engine import BaseBGMEngine, ProceduralAmbientBGMEngine
+from openaudiodrama.audio.bgm_engine import build_bgm_engine
 from openaudiodrama.audio.ffmpeg_utils import get_ffmpeg_bin
 from openaudiodrama.audio.pause_sculptor import assemble_voice_track
 from openaudiodrama.schema import StoryManifest
 
 
-def _build_bgm_engine(engine_name: str) -> BaseBGMEngine:
-    normalized = engine_name.strip().lower()
-    if normalized == "procedural":
-        return ProceduralAmbientBGMEngine()
-    raise ValueError(f"Unsupported BGM engine: {engine_name!r}")
+def _build_bgm_engine(engine_name: str):
+    return build_bgm_engine(engine_name)
 
 
 def _to_stored_path(path: Path) -> str:
@@ -267,7 +264,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--out-dir", type=Path, required=True, help="Output directory")
     parser.add_argument(
         "--bgm-engine",
-        choices=["procedural"],
+        choices=["procedural", "acestep_gpu"],
         default="procedural",
         help="BGM engine (default: procedural)",
     )

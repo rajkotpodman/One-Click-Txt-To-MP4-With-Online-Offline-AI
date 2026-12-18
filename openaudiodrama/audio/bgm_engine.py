@@ -113,3 +113,15 @@ class ProceduralAmbientBGMEngine(BaseBGMEngine):
 
         sf.write(str(output_path), stereo, self.SAMPLE_RATE, subtype="PCM_16")
         return output_path
+
+
+def build_bgm_engine(engine_name: str) -> BaseBGMEngine:
+    """Factory returning a BGM engine by name ('procedural' or 'acestep_gpu')."""
+    normalized = engine_name.strip().lower()
+    if normalized == "procedural":
+        return ProceduralAmbientBGMEngine()
+    if normalized == "acestep_gpu":
+        from openaudiodrama.audio.acestep_bgm import AceStepBGMEngine
+
+        return AceStepBGMEngine()
+    raise ValueError(f"Unsupported BGM engine: {engine_name!r}")

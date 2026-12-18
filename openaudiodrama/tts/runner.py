@@ -7,6 +7,7 @@ from typing import List, Optional
 from openaudiodrama.schema import StoryManifest
 from openaudiodrama.tts.base import BaseTTSEngine, DummyTTSEngine
 from openaudiodrama.tts.kokoro_engine import KokoroCPUEngine
+from openaudiodrama.tts.voxcpm2_engine import VoxCPM2GPUEngine
 
 _MIN_VALID_WAV_BYTES = 1000
 
@@ -15,6 +16,8 @@ def _build_engine(engine_name: str) -> BaseTTSEngine:
     normalized = engine_name.strip().lower()
     if normalized == "kokoro_cpu":
         return KokoroCPUEngine()
+    if normalized == "voxcpm2_gpu":
+        return VoxCPM2GPUEngine()
     if normalized == "dummy":
         return DummyTTSEngine()
     raise ValueError(f"Unsupported TTS engine: {engine_name!r}")
@@ -110,7 +113,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     parser.add_argument(
         "--engine",
-        choices=["kokoro_cpu", "dummy"],
+        choices=["kokoro_cpu", "voxcpm2_gpu", "dummy"],
         default="kokoro_cpu",
         help="TTS engine backend (default: kokoro_cpu)",
     )

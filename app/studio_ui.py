@@ -7,6 +7,7 @@ from typing import List, Optional, Tuple
 
 import gradio as gr
 
+from kaggle_worker.bridge import prepare_kaggle_bundle
 from openaudiodrama.director import parse_script_to_manifest
 from openaudiodrama.pipeline import run_full_pipeline
 
@@ -32,7 +33,7 @@ def _read_uploaded_script(file_obj) -> str:
     return file_path.read_text(encoding="utf-8")
 
 
-def _analyze_script(project_name: str, script_text: str) -> Tuple[List[List[object]], str, str]:
+def _analyze_script(project_name: str, script_text: str) -> Tuple[List[List[object]], str, str, str]:
     if not script_text or not script_text.strip():
         raise gr.Error("Please enter or upload a story script first.")
 
@@ -63,7 +64,46 @@ def _analyze_script(project_name: str, script_text: str) -> Tuple[List[List[obje
         f"Parsed {len(manifest.scenes)} scene(s) and {len(rows)} line(s) "
         f"-> {manifest_path.as_posix()}"
     )
-    return rows, str(manifest_path), status
+    return rows, str(manifest_path), status, str(manifest_path)
+
+
+def _build_kaggle_bundle_ui(
+    kaggle_username: str,
+    uploaded_manifest,
+    latest_manifest_path: str,
+    project_name: str,
+) -> Tuple[str, str]:
+    manifest_src: Optional[Path] = None
+    if uploaded_manifest is not None:
+        manifest_src = Path(
+            uploaded_manifest.name if hasattr(uploaded_manifest, "name") else str(uploaded_manifest)
+        )
+    elif latest_manifest_path and Path(latest_manifest_path).exists():
+        manifest_src = Path(latest_manifest_path)
+
+    if manifest_src is None or not manifest_src.exists():
+        raise gr.Error(
+            "No manifest found. Build one in Tab 1 or upload a story_manifest.json file."
+        )
+
+    slug = _safe_project_slug(project_name)
+    bundle_dir = UI_PROJECTS_ROOT / slug / "kaggle_bundle"
+    info = prepare_kaggle_bundle(
+        manifest_path=manifest_src,
+        out_dir=bundle_dir,
+        kaggle_username=kaggle_username or "YOUR_KAGGLE_USERNAME",
+    )
+
+    instructions = (
+        "# Option A — Official Kaggle CLI (ToS-Compliant Batch Handoff)\n"
+        f"{info['push_cmd']}\n"
+        f"{info['output_cmd']}\n\n"
+        "# Option B — Manual Kaggle Notebook Upload\n"
+        "# 1. Download kaggle_bundle.zip above and unzip it.\n"
+        "# 2. Upload openaudiodrama_t4_worker.ipynb to Kaggle (Accelerator: GPU T4).\n"
+        "# 3. Upload story_manifest.json as input and Run All."
+    )
+    return str(info["bundle_zip"]), instructions
 
 
 def _render_audiodrama(
@@ -117,6 +157,7 @@ def _render_audiodrama(
 def build_ui() -> gr.Blocks:
     """Build the lightweight OpenAudioDrama Studio Gradio 5 interface."""
     with gr.Blocks(title="OpenAudioDrama Studio") as demo:
+        latest_manifest_state = gr.State("")
         gr.Markdown(
             "# OpenAudioDrama Studio\n"
             "*Scene-Aware Emotion TTS + Whisper Auto-QC + Auto-Ducked BGM "
@@ -218,12 +259,42 @@ def build_ui() -> gr.Blocks:
                     interactive=False,
                 )
 
+            with gr.Tab("3. Kaggle T4 Studio Bridge"):
+                gr.Markdown(
+                    "Build a Kaggle ToS-compliant batch handoff bundle (`story_manifest.json` + "
+                    "`openaudiodrama_t4_worker.ipynb` + `kernel-metadata.json`) for **VoxCPM2 + ACE-Step 1.5** "
+                    "rendering on Kaggle T4 GPUs."
+                )
+                with gr.Row():
+                    kaggle_user_in = gr.Textbox(
+                        label="Kaggle Username",
+                        value="YOUR_KAGGLE_USERNAME",
+                    )
+                    kaggle_manifest_in = gr.File(
+                        label="Manifest JSON (optional if built in Tab 1)",
+                        file_types=[".json"],
+                    )
+                build_bundle_btn = gr.Button(
+                    "Build Official Kaggle T4 Bundle",
+                    variant="primary",
+                )
+                kaggle_bundle_dl = gr.File(label="Download kaggle_bundle.zip")
+                kaggle_cmds_box = gr.Code(
+                    label="Official Kaggle CLI & Manual Upload Instructions",
+                    language="shell",
+                )
+
         load_demo_btn.click(fn=_load_demo_story, outputs=script_editor)
         script_upload.change(fn=_read_uploaded_script, inputs=script_upload, outputs=script_editor)
         analyze_btn.click(
             fn=_analyze_script,
             inputs=[project_name_in, script_editor],
-            outputs=[parsed_df, manifest_download, director_status],
+            outputs=[parsed_df, manifest_download, director_status, latest_manifest_state],
+        )
+        build_bundle_btn.click(
+            fn=_build_kaggle_bundle_ui,
+            inputs=[kaggle_user_in, kaggle_manifest_in, latest_manifest_state, project_name_in],
+            outputs=[kaggle_bundle_dl, kaggle_cmds_box],
         )
         render_btn.click(
             fn=_render_audiodrama,

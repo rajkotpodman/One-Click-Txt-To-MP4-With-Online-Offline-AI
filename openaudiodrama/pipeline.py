@@ -16,12 +16,15 @@ from openaudiodrama.schema import StoryManifest
 from openaudiodrama.tts.base import BaseTTSEngine, DummyTTSEngine
 from openaudiodrama.tts.kokoro_engine import KokoroCPUEngine
 from openaudiodrama.tts.runner import run_tts_pipeline
+from openaudiodrama.tts.voxcpm2_engine import VoxCPM2GPUEngine
 
 
 def _build_tts(name: str) -> BaseTTSEngine:
     normalized = name.strip().lower()
     if normalized == "kokoro_cpu":
         return KokoroCPUEngine()
+    if normalized == "voxcpm2_gpu":
+        return VoxCPM2GPUEngine()
     if normalized == "dummy":
         return DummyTTSEngine()
     raise ValueError(f"Unsupported TTS engine: {name!r}")
@@ -168,13 +171,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--project-name", default="audiodrama", help="Project name")
     parser.add_argument(
         "--tts-engine",
-        choices=["kokoro_cpu", "dummy"],
+        choices=["kokoro_cpu", "voxcpm2_gpu", "dummy"],
         default="kokoro_cpu",
         help="TTS engine (default: kokoro_cpu)",
     )
     parser.add_argument(
         "--bgm-engine",
-        choices=["procedural"],
+        choices=["procedural", "acestep_gpu"],
         default="procedural",
         help="BGM engine (default: procedural)",
     )
