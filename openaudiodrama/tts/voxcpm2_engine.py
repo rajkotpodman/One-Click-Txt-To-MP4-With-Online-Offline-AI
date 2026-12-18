@@ -36,6 +36,7 @@ def build_generate_kwargs(
 ) -> Dict[str, Any]:
     """Build VoxCPM2 generate kwargs ensuring prompt_wav_path and prompt_text are paired."""
     params = inspect.signature(generate_fn).parameters
+    has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
     kwargs: Dict[str, Any] = {}
 
     if "text" in params:
@@ -48,15 +49,29 @@ def build_generate_kwargs(
         wav_val = None
         txt_val = None
 
-    if "prompt_wav_path" in params:
+    if "prompt_wav_path" in params or has_varkw:
         kwargs["prompt_wav_path"] = wav_val
-    if "prompt_text" in params:
+    if "prompt_text" in params or has_varkw:
         kwargs["prompt_text"] = txt_val
-    if "cfg_value" in params:
+    if "cfg_value" in params or has_varkw:
         kwargs["cfg_value"] = cfg_value
-    if "inference_timesteps" in params:
+    if "inference_timesteps" in params or has_varkw:
         kwargs["inference_timesteps"] = inference_timesteps
     return kwargs
+
+
+def _invoke_generate(
+    gen_fn: Callable[..., Any], text: str, gen_kwargs: Dict[str, Any]
+) -> Any:
+    """Invoke VoxCPM2 generate/wrapper, passing text positionally unless keyword-only."""
+    params = inspect.signature(gen_fn).parameters
+    call_kwargs = dict(gen_kwargs)
+    call_kwargs.pop("text", None)
+
+    text_param = params.get("text")
+    if text_param is not None and text_param.kind == inspect.Parameter.KEYWORD_ONLY:
+        return gen_fn(text=text, **call_kwargs)
+    return gen_fn(text, **call_kwargs)
 
 
 def _speaker_slug(speaker: str) -> str:
@@ -182,7 +197,7 @@ class VoxCPM2GPUEngine(BaseTTSEngine):
             anchor_wav=resolved_wav,
             anchor_text=resolved_txt,
         )
-        wav = gen_fn(**gen_kwargs)
+        wav = _invoke_generate(gen_fn, text, gen_kwargs)
 
         audio = np.asarray(wav, dtype=np.float32)
         if audio.ndim > 1:
