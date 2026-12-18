@@ -3,6 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
 [![CI](https://github.com/rajkotpodman/OpenAudioDrama/actions/workflows/ci.yml/badge.svg)](https://github.com/rajkotpodman/OpenAudioDrama/actions/workflows/ci.yml)
+[![Release v1.0.1](https://img.shields.io/badge/Release-v1.0.1-10B981.svg)](https://github.com/rajkotpodman/OpenAudioDrama/releases/tag/v1.0.1)
 [![Hugging Face Space](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Live%20Space-FFD21E.svg)](https://huggingface.co/spaces/jigsikaria/OpenAudioDrama-Studio)
 [![Kaggle T4 Ready](https://img.shields.io/badge/Kaggle-T4%20Studio%20Ready-20BEFF.svg)](kaggle_worker/openaudiodrama_t4_worker.ipynb)
 
