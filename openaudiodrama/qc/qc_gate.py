@@ -112,16 +112,18 @@ def run_qc_pipeline(
     transcriber: Optional[BaseTranscriber] = None,
     wer_threshold: float = 0.18,
     max_retries: int = 3,
+    include_failed: bool = False,
 ) -> StoryManifest:
     """Verify generated dialogue WAVs with ASR WER and auto-retry failing lines."""
     manifest_path = Path(manifest_path)
     out_dir = Path(out_dir)
     manifest = StoryManifest.load(manifest_path)
     active_transcriber = transcriber or FasterWhisperTranscriber()
+    target_statuses = {"generated", "failed"} if include_failed else {"generated"}
 
     for scene in manifest.scenes:
         for line in scene.lines:
-            if line.status != "generated":
+            if line.status not in target_statuses:
                 continue
             audio_file = _resolve_audio_path(line.audio_path)
             if audio_file is None or not audio_file.exists():
@@ -272,6 +274,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         default=3,
         help="Maximum retry attempts per failing line (default: 3)",
     )
+    parser.add_argument(
+        "--include-failed",
+        action="store_true",
+        help="Re-evaluate previously failed lines in addition to generated lines",
+    )
     args = parser.parse_args(argv)
 
     run_qc_pipeline(
@@ -281,6 +288,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         transcriber=_build_transcriber(args.transcriber),
         wer_threshold=args.wer_threshold,
         max_retries=args.max_retries,
+        include_failed=args.include_failed,
     )
     return 0
 

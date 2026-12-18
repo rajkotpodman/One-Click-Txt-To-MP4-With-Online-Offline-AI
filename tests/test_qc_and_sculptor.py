@@ -55,7 +55,7 @@ def _write_dummy_manifest_with_wavs(tmp_path: Path, count: int = 1) -> tuple[Pat
 def test_normalize_for_wer():
     raw = "Dr. Vance met Mrs. Hale & Mr. Reed at St. Jude's at 11:45 PM for $50,000!"
     norm = normalize_for_wer(raw)
-    assert norm == "doctor vance met missus hale mister reed at saint jude's at 11 45 pm for 50000"
+    assert norm == "doctor vance met missus hale mister reed at saint jude's at 11 45 pm for 50000 dollars"
 
 
 def test_qc_gate_passes_clean_line_first_attempt(tmp_path: Path):

@@ -130,16 +130,23 @@ def assemble_voice_track(
 
     segments: List[np.ndarray] = []
     srt_entries: List[Tuple[float, float, str]] = []
+    scene_timings: List[Dict[str, object]] = []
     cursor_sec = 0.0
     lines_included = 0
 
     for scene in manifest.scenes:
+        scene_start_sec: Optional[float] = None
+        scene_end_sec: Optional[float] = None
+
         for line in scene.lines:
             if line.status not in allowed_statuses:
                 continue
             audio_file = _resolve_audio_path(line.audio_path)
             if audio_file is None or not audio_file.exists():
                 continue
+
+            if scene_start_sec is None:
+                scene_start_sec = cursor_sec
 
             raw_audio, sr = sf.read(str(audio_file), dtype="float32")
             if raw_audio.ndim > 1:
@@ -162,6 +169,21 @@ def assemble_voice_track(
                 room_tone = (rng.standard_normal(pause_samples) * room_amp).astype(np.float32)
                 segments.append(room_tone)
                 cursor_sec += pause_samples / TARGET_SAMPLE_RATE
+
+            scene_end_sec = cursor_sec
+
+        if scene_start_sec is not None and scene_end_sec is not None:
+            scene_timings.append(
+                {
+                    "scene_id": scene.scene_id,
+                    "chapter": scene.chapter,
+                    "title": scene.title,
+                    "start_sec": round(scene_start_sec, 3),
+                    "end_sec": round(scene_end_sec, 3),
+                    "bgm_mood": scene.bgm_mood,
+                    "bgm_lora": scene.bgm_lora,
+                }
+            )
 
     out_wav.parent.mkdir(parents=True, exist_ok=True)
     out_srt.parent.mkdir(parents=True, exist_ok=True)
@@ -191,6 +213,7 @@ def assemble_voice_track(
         "duration_sec": round(full_track.size / TARGET_SAMPLE_RATE, 3),
         "out_wav": str(out_wav),
         "out_srt": str(out_srt),
+        "scene_timings": scene_timings,
     }
 
 
