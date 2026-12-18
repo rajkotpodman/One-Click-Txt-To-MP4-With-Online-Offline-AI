@@ -111,12 +111,14 @@ class KokoroCPUEngine(BaseTTSEngine):
         output_path: Path,
         voice_design: str = "",
         seed: int = 42,
+        speed_multiplier: float = 1.0,
     ) -> Path:
         output_path = Path(output_path)
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
         voice = resolve_voice(speaker)
-        speed = emotion_to_speed(emotion)
+        raw_speed = emotion_to_speed(emotion) * float(speed_multiplier)
+        speed = max(0.75, min(1.25, raw_speed))
         kokoro = self._get_kokoro()
 
         samples, sample_rate = kokoro.create(

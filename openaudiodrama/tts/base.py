@@ -35,6 +35,7 @@ class BaseTTSEngine(ABC):
         output_path: Path,
         voice_design: str = "",
         seed: int = 42,
+        speed_multiplier: float = 1.0,
     ) -> Path:
         """Synthesize speech to a WAV file at output_path and return the path."""
 
@@ -53,12 +54,15 @@ class DummyTTSEngine(BaseTTSEngine):
         output_path: Path,
         voice_design: str = "",
         seed: int = 42,
+        speed_multiplier: float = 1.0,
     ) -> Path:
         output_path = Path(output_path)
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
-        num_samples = int(self.SAMPLE_RATE * self.DURATION_SEC)
-        t = np.linspace(0.0, self.DURATION_SEC, num_samples, endpoint=False, dtype=np.float32)
+        clamped_mult = max(0.75, min(1.25, float(speed_multiplier)))
+        effective_duration = self.DURATION_SEC / clamped_mult
+        num_samples = int(self.SAMPLE_RATE * effective_duration)
+        t = np.linspace(0.0, effective_duration, num_samples, endpoint=False, dtype=np.float32)
         tone = 0.2 * np.sin(2.0 * np.pi * 440.0 * t)
 
         sf.write(str(output_path), tone, self.SAMPLE_RATE, subtype="PCM_16")
