@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import List, Optional, Sequence
 
 import jiwer
+import numpy as np
 import soundfile as sf
 
 from openaudiodrama.qc.text_norm import normalize_for_wer
@@ -72,8 +73,22 @@ class FasterWhisperTranscriber(BaseTranscriber):
 
     def transcribe(self, audio_path: Path) -> str:
         model = self._get_model()
-        segments, _ = model.transcribe(str(audio_path), vad_filter=True)
+        audio_16k = _load_audio_16k_mono(audio_path)
+        segments, _ = model.transcribe(audio_16k, vad_filter=True)
         return " ".join(seg.text.strip() for seg in segments if seg.text.strip()).strip()
+
+
+def _load_audio_16k_mono(audio_path: Path, target_sr: int = 16000) -> np.ndarray:
+    """Decode audio via soundfile + linear resample to 16 kHz mono, bypassing PyAV."""
+    audio, sr = sf.read(str(audio_path), dtype="float32")
+    if audio.ndim > 1:
+        audio = np.mean(audio, axis=-1).astype(np.float32)
+    if sr != target_sr and audio.size > 0:
+        new_len = max(1, int(round(audio.size * target_sr / sr)))
+        old_x = np.linspace(0.0, 1.0, audio.size, endpoint=False)
+        new_x = np.linspace(0.0, 1.0, new_len, endpoint=False)
+        audio = np.interp(new_x, old_x, audio).astype(np.float32)
+    return audio
 
 
 def _resolve_audio_path(audio_path: Optional[str]) -> Optional[Path]:

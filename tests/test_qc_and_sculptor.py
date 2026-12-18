@@ -4,7 +4,12 @@ import numpy as np
 import soundfile as sf
 
 from openaudiodrama.audio.pause_sculptor import assemble_voice_track, sculpt_clip
-from openaudiodrama.qc.qc_gate import DummyTranscriber, run_qc_pipeline
+from openaudiodrama.qc.qc_gate import (
+    DummyTranscriber,
+    FasterWhisperTranscriber,
+    _load_audio_16k_mono,
+    run_qc_pipeline,
+)
 from openaudiodrama.qc.text_norm import normalize_for_wer
 from openaudiodrama.schema import DialogueLine, Scene, StoryManifest
 from openaudiodrama.tts.base import DummyTTSEngine
@@ -172,3 +177,38 @@ def test_sculpt_clip_and_assemble_voice_track(tmp_path: Path):
     srt_text = out_srt.read_text(encoding="utf-8")
     assert "00:00:00,000 -->" in srt_text
     assert "[NARRATOR] Dr. Vance checked the ledger." in srt_text
+
+
+def test_faster_whisper_transcriber_bypasses_pyav_with_16k_mono_array(tmp_path: Path):
+    sr = 48000
+    t = np.linspace(0.0, 0.5, int(0.5 * sr), endpoint=False, dtype=np.float32)
+    stereo = np.stack([0.2 * np.sin(2.0 * np.pi * 440.0 * t)] * 2, axis=-1)
+    wav_path = tmp_path / "stereo_48k.wav"
+    sf.write(str(wav_path), stereo, sr, subtype="PCM_16")
+
+    audio_16k = _load_audio_16k_mono(wav_path)
+    assert audio_16k.ndim == 1
+    assert audio_16k.dtype == np.float32
+    assert audio_16k.size == 8000
+
+    captured = {}
+
+    class _FakeSeg:
+        def __init__(self, text: str) -> None:
+            self.text = text
+
+    class _FakeModel:
+        def transcribe(self, audio_input, vad_filter=True):
+            captured["type"] = type(audio_input)
+            captured["shape"] = getattr(audio_input, "shape", None)
+            captured["vad_filter"] = vad_filter
+            return [_FakeSeg("hello"), _FakeSeg("world")], None
+
+    transcriber = FasterWhisperTranscriber()
+    transcriber._model = _FakeModel()
+    result = transcriber.transcribe(wav_path)
+
+    assert result == "hello world"
+    assert captured["type"] is np.ndarray
+    assert captured["shape"] == (8000,)
+    assert captured["vad_filter"] is True

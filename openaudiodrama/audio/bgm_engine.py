@@ -41,7 +41,7 @@ def _one_pole_lowpass(stereo: np.ndarray, sr: int, cutoff_hz: float) -> np.ndarr
 
 
 class ProceduralAmbientBGMEngine(BaseBGMEngine):
-    """Lightweight CPU-only procedural 48kHz stereo ambient pad generator."""
+    """Lightweight CPU-only procedural 48kHz stereo hum-free ambient pad generator."""
 
     SAMPLE_RATE = 48000
 
@@ -115,13 +115,27 @@ class ProceduralAmbientBGMEngine(BaseBGMEngine):
         return output_path
 
 
+def _get_acestep_engine() -> BaseBGMEngine:
+    from openaudiodrama.audio.acestep_bgm import AceStepBGMEngine
+
+    return AceStepBGMEngine()
+
+
+BGM_ENGINE_REGISTRY = {
+    "procedural": ProceduralAmbientBGMEngine,
+    "acestep_gpu": _get_acestep_engine,
+}
+
+
+def get_bgm_engine(engine_name: str) -> BaseBGMEngine:
+    """Return an instantiated BGM engine from BGM_ENGINE_REGISTRY."""
+    normalized = engine_name.strip().lower()
+    factory = BGM_ENGINE_REGISTRY.get(normalized)
+    if factory is None:
+        raise ValueError(f"Unsupported BGM engine: {engine_name!r}")
+    return factory()
+
+
 def build_bgm_engine(engine_name: str) -> BaseBGMEngine:
     """Factory returning a BGM engine by name ('procedural' or 'acestep_gpu')."""
-    normalized = engine_name.strip().lower()
-    if normalized == "procedural":
-        return ProceduralAmbientBGMEngine()
-    if normalized == "acestep_gpu":
-        from openaudiodrama.audio.acestep_bgm import AceStepBGMEngine
-
-        return AceStepBGMEngine()
-    raise ValueError(f"Unsupported BGM engine: {engine_name!r}")
+    return get_bgm_engine(engine_name)
