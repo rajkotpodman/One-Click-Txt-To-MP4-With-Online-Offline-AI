@@ -41,9 +41,13 @@ def build_deploy_folder(
         for fname in (
             "demo_before_voice.mp3",
             "demo_after_audiodrama.mp3",
+            "demo_story_hi.mp3",
+            "demo_story_gu.mp3",
             "demo_story.srt",
         ):
-            shutil.copy2(root / "samples" / "audio" / fname, audio_dest / fname)
+            src_file = root / "samples" / "audio" / fname
+            if src_file.exists():
+                shutil.copy2(src_file, audio_dest / fname)
         return out_dir
 
     # Gradio mode

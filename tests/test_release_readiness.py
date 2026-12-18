@@ -49,8 +49,14 @@ def test_hf_static_space_prepare_deploy(tmp_path: Path):
     assert readme.exists()
     assert "sdk: static" in readme.read_text(encoding="utf-8")
     assert index.exists()
+    index_text = index.read_text(encoding="utf-8")
+    assert "releases/tag/v1.0.2" in index_text
+    assert "demo_story_hi.mp3" in index_text
+    assert "demo_story_gu.mp3" in index_text
     assert (static_dir / "audio" / "demo_before_voice.mp3").exists()
     assert (static_dir / "audio" / "demo_after_audiodrama.mp3").exists()
+    assert (static_dir / "audio" / "demo_story_hi.mp3").exists()
+    assert (static_dir / "audio" / "demo_story_gu.mp3").exists()
     assert (static_dir / "audio" / "demo_story.srt").exists()
 
 

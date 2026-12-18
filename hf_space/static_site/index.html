@@ -135,7 +135,7 @@
       </p>
       <div class="cta-row">
         <a class="btn primary" href="https://github.com/rajkotpodman/OpenAudioDrama" target="_blank" rel="noopener">GitHub Repository</a>
-        <a class="btn" href="https://github.com/rajkotpodman/OpenAudioDrama/releases/tag/v1.0.0" target="_blank" rel="noopener">v1.0.0 Release</a>
+        <a class="btn" href="https://github.com/rajkotpodman/OpenAudioDrama/releases/tag/v1.0.2" target="_blank" rel="noopener">v1.0.2 Release</a>
       </div>
     </header>
 
@@ -163,6 +163,65 @@
 
       <div class="captions-box" id="captionsBox">
         <div class="cap-line">Loading synchronized captions from <code>audio/demo_story.srt</code>...</div>
+      </div>
+    </section>
+
+    <section>
+      <h2>🌏 Multilingual Studio Renders (Kaggle T4 + VoxCPM2)</h2>
+      <div class="grid-2">
+        <div class="card">
+          <span class="badge after">HINDI (hi) — VoxCPM2 + Hum-Free Mood BGM</span>
+          <h3>Monsoon Mystery (Hindi)</h3>
+          <p style="color: var(--muted); font-size: 0.9rem; margin: 0 0 0.5rem;">
+            Language-namespaced speaker anchors (<code>hi_*</code>) with Whisper <code>hi</code> Auto-QC and sidechain-ducked BGM.
+          </p>
+          <audio controls preload="metadata" src="audio/demo_story_hi.mp3"></audio>
+        </div>
+
+        <div class="card">
+          <span class="badge after">GUJARATI (gu) — VoxCPM2 + Hum-Free Mood BGM</span>
+          <h3>Monsoon Mystery (Gujarati)</h3>
+          <p style="color: var(--muted); font-size: 0.9rem; margin: 0 0 0.5rem;">
+            Language-namespaced speaker anchors (<code>gu_*</code>) with Whisper <code>gu</code> Auto-QC and sidechain-ducked BGM.
+          </p>
+          <audio controls preload="metadata" src="audio/demo_story_gu.mp3"></audio>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>🗣️ Multi-Language AI Plugin Matrix (14 Languages + Safe ISO Fallback)</h2>
+      <div class="card">
+        <p style="color: var(--muted); margin-top: 0;">
+          Built-in <code>LanguagePlugin</code> registry with automatic Whisper language routing, RTL metadata, and safe fallback for any ISO 639-1 code:
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>Language</th>
+              <th>Default TTS</th>
+              <th>Whisper Lang</th>
+              <th>RTL</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>en</code></td><td>English</td><td>kokoro_cpu</td><td>en</td><td>No</td></tr>
+            <tr><td><code>hi</code></td><td>Hindi</td><td>voxcpm2_gpu</td><td>hi</td><td>No</td></tr>
+            <tr><td><code>gu</code></td><td>Gujarati</td><td>voxcpm2_gpu</td><td>gu</td><td>No</td></tr>
+            <tr><td><code>mr</code></td><td>Marathi</td><td>voxcpm2_gpu</td><td>mr</td><td>No</td></tr>
+            <tr><td><code>ta</code></td><td>Tamil</td><td>voxcpm2_gpu</td><td>ta</td><td>No</td></tr>
+            <tr><td><code>te</code></td><td>Telugu</td><td>voxcpm2_gpu</td><td>te</td><td>No</td></tr>
+            <tr><td><code>bn</code></td><td>Bengali</td><td>voxcpm2_gpu</td><td>bn</td><td>No</td></tr>
+            <tr><td><code>es</code></td><td>Spanish</td><td>voxcpm2_gpu</td><td>es</td><td>No</td></tr>
+            <tr><td><code>fr</code></td><td>French</td><td>voxcpm2_gpu</td><td>fr</td><td>No</td></tr>
+            <tr><td><code>de</code></td><td>German</td><td>voxcpm2_gpu</td><td>de</td><td>No</td></tr>
+            <tr><td><code>ja</code></td><td>Japanese</td><td>voxcpm2_gpu</td><td>ja</td><td>No</td></tr>
+            <tr><td><code>ko</code></td><td>Korean</td><td>voxcpm2_gpu</td><td>ko</td><td>No</td></tr>
+            <tr><td><code>zh</code></td><td>Chinese</td><td>voxcpm2_gpu</td><td>zh</td><td>No</td></tr>
+            <tr><td><code>ar</code></td><td>Arabic</td><td>voxcpm2_gpu</td><td>ar</td><td>Yes</td></tr>
+          </tbody>
+        </table>
       </div>
     </section>
 

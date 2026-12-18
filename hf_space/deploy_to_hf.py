@@ -71,7 +71,7 @@ def deploy_space(
         folder_path=str(deploy_dir),
         repo_id=repo_id,
         repo_type="space",
-        commit_message=f"Deploy OpenAudioDrama Studio v1.0.0 ({normalized_mode})",
+        commit_message=f"Deploy OpenAudioDrama Studio v1.0.2 ({normalized_mode})",
     )
     live_url = f"https://huggingface.co/spaces/{repo_id}"
     print(f"[HF DEPLOY] Live Space URL: {live_url}")
