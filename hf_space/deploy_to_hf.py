@@ -27,14 +27,28 @@ def check_hf_auth() -> Optional[str]:
 
 def deploy_space(
     space_name: str = "OpenAudioDrama-Studio",
-    deploy_dir: Path = Path("workspace/hf_space_deploy"),
+    deploy_dir: Optional[Path] = None,
+    mode: str = "static",
 ) -> str:
     """Create (if needed) and upload the standalone HF Space folder."""
-    deploy_dir = Path(deploy_dir)
-    if not deploy_dir.exists() or not (deploy_dir / "app.py").exists():
+    normalized_mode = mode.strip().lower()
+    if normalized_mode not in {"static", "gradio"}:
+        raise ValueError(f"Unsupported Space mode: {mode!r}")
+
+    if deploy_dir is None:
+        deploy_dir = Path(
+            "workspace/hf_static_deploy"
+            if normalized_mode == "static"
+            else "workspace/hf_space_deploy"
+        )
+    else:
+        deploy_dir = Path(deploy_dir)
+
+    required_file = "index.html" if normalized_mode == "static" else "app.py"
+    if not deploy_dir.exists() or not (deploy_dir / required_file).exists():
         raise FileNotFoundError(
-            f"Deploy folder {deploy_dir} is missing app.py. "
-            "Run `python -m hf_space.prepare_space` first."
+            f"Deploy folder {deploy_dir} is missing {required_file}. "
+            f"Run `python -m hf_space.prepare_space --mode {normalized_mode}` first."
         )
 
     api = _get_hf_api()
@@ -49,7 +63,7 @@ def deploy_space(
     api.create_repo(
         repo_id=repo_id,
         repo_type="space",
-        space_sdk="gradio",
+        space_sdk=normalized_mode,
         exist_ok=True,
         private=False,
     )
@@ -57,7 +71,7 @@ def deploy_space(
         folder_path=str(deploy_dir),
         repo_id=repo_id,
         repo_type="space",
-        commit_message="Deploy OpenAudioDrama Studio v1.0.0",
+        commit_message=f"Deploy OpenAudioDrama Studio v1.0.0 ({normalized_mode})",
     )
     live_url = f"https://huggingface.co/spaces/{repo_id}"
     print(f"[HF DEPLOY] Live Space URL: {live_url}")
@@ -69,6 +83,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         description="Deploy OpenAudioDrama Studio to Hugging Face Spaces."
     )
     parser.add_argument(
+        "--mode",
+        choices=["static", "gradio"],
+        default="static",
+        help="Space SDK mode (default: static)",
+    )
+    parser.add_argument(
         "--space-name",
         default="OpenAudioDrama-Studio",
         help="Target Hugging Face Space name (default: OpenAudioDrama-Studio)",
@@ -76,8 +96,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument(
         "--deploy-dir",
         type=Path,
-        default=Path("workspace/hf_space_deploy"),
-        help="Path to standalone deploy folder (default: workspace/hf_space_deploy)",
+        default=None,
+        help="Path to standalone deploy folder",
     )
     parser.add_argument(
         "--check-auth-only",
@@ -94,7 +114,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("[HF AUTH] Not authenticated (no valid HF_TOKEN or cached login).")
         return 1
 
-    deploy_space(space_name=args.space_name, deploy_dir=args.deploy_dir)
+    deploy_space(
+        space_name=args.space_name,
+        deploy_dir=args.deploy_dir,
+        mode=args.mode,
+    )
     return 0
 
 

@@ -34,12 +34,24 @@ def test_hf_space_frontmatter_ui_and_prepare_deploy(tmp_path: Path):
     demo = build_space_ui()
     assert isinstance(demo, gr.Blocks)
 
-    deploy_dir = build_deploy_folder(tmp_path / "hf_deploy")
+    deploy_dir = build_deploy_folder(tmp_path / "hf_deploy", mode="gradio")
     assert (deploy_dir / "app.py").exists()
     assert (deploy_dir / "README.md").exists()
     assert (deploy_dir / "requirements.txt").exists()
     assert (deploy_dir / "openaudiodrama" / "pipeline.py").exists()
     assert (deploy_dir / "samples" / "demo_story.txt").exists()
+
+
+def test_hf_static_space_prepare_deploy(tmp_path: Path):
+    static_dir = build_deploy_folder(tmp_path / "hf_static_deploy", mode="static")
+    readme = static_dir / "README.md"
+    index = static_dir / "index.html"
+    assert readme.exists()
+    assert "sdk: static" in readme.read_text(encoding="utf-8")
+    assert index.exists()
+    assert (static_dir / "audio" / "demo_before_voice.mp3").exists()
+    assert (static_dir / "audio" / "demo_after_audiodrama.mp3").exists()
+    assert (static_dir / "audio" / "demo_story.srt").exists()
 
 
 def test_readme_and_showcase_audio_samples_exist():
