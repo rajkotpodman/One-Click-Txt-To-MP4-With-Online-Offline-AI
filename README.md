@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
 [![CI](https://github.com/rajkotpodman/OpenAudioDrama/actions/workflows/ci.yml/badge.svg)](https://github.com/rajkotpodman/OpenAudioDrama/actions/workflows/ci.yml)
-[![Release v1.0.1](https://img.shields.io/badge/Release-v1.0.1-10B981.svg)](https://github.com/rajkotpodman/OpenAudioDrama/releases/tag/v1.0.1)
+[![Release v1.0.2](https://img.shields.io/badge/Release-v1.0.2-10B981.svg)](https://github.com/rajkotpodman/OpenAudioDrama/releases/tag/v1.0.2)
 [![Hugging Face Space](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Live%20Space-FFD21E.svg)](https://huggingface.co/spaces/jigsikaria/OpenAudioDrama-Studio)
 [![Kaggle T4 Ready](https://img.shields.io/badge/Kaggle-T4%20Studio%20Ready-20BEFF.svg)](kaggle_worker/openaudiodrama_t4_worker.ipynb)
 
@@ -52,12 +52,22 @@ flowchart LR
 
 | Capability | Local 8 GB CPU Draft | Kaggle T4 Studio GPU |
 | :--- | :--- | :--- |
-| **TTS Engine** | `kokoro-onnx` (24 kHz, multi-voice) | `VoxCPM2` Voice Design (`openbmb/VoxCPM2`) |
-| **BGM Engine** | Procedural 48 kHz Stereo Ambient | `ACE-Step 1.5` + Custom LoRA |
+| **TTS Engine** | `kokoro-onnx` (24 kHz, multi-voice) | `VoxCPM2` Voice Design (`openbmb/VoxCPM2`, positional `text` + `{lang}_{speaker}` anchors) |
+| **BGM Engine** | Hum-free Procedural 48 kHz (`sad`, `tense`, `warm`) | `ACE-Step 1.5` (optional LoRA) + safe procedural fallback |
+| **Languages** | `en` (CPU) + `build_story_manifest` | **14 Languages:** `en`, `hi`, `gu`, `mr`, `ta`, `te`, `bn`, `es`, `fr`, `de`, `ja`, `ko`, `zh`, `ar` + ISO fallback |
 | **Auto-QC Gate** | `faster-whisper` (`base.en` `int8`) + Auto-Retry | `faster-whisper` + Auto-Retry |
 | **Mastering** | FFmpeg Sidechain Ducking + `-16 LUFS` | FFmpeg Sidechain Ducking + `-16 LUFS` |
 | **Exports** | `.mp3`, Chaptered `.m4b`, `.srt` | `.mp3`, Chaptered `.m4b`, `.srt` |
 | **Crash Recovery** | Atomic `StoryManifest` save + `[SKIP]` resume | Atomic `StoryManifest` save + `[SKIP]` resume |
+
+---
+
+## 🌍 Multi-Language AI Plugin & Verified Kaggle T4 Outputs (v1.0.2)
+
+- **14 Built-in Language Plugins** ([openaudiodrama/plugins/language_plugin.py](openaudiodrama/plugins/language_plugin.py)): `en`, `hi`, `gu`, `mr`, `ta`, `te`, `bn`, `es`, `fr`, `de`, `ja`, `ko`, `zh`, `ar` (with RTL flag & safe ISO 639-1 fallback).
+- **Language-Namespaced Speaker Anchors:** VoxCPM2 caches per-speaker voice anchors as `{language}_{speaker}` (e.g. `hi_elena.wav`, `gu_elena.wav`, `en_elena.wav`) and binds `text` positionally across `(*args, **kwargs)` wrappers.
+- **Hum-Free Mood Music:** Procedural BGM synthesizes enveloped `sad` (slow minor chord/pluck), `tense` (suspense arpeggio + subtle low pulse), and `warm` (cinematic arpeggio) tracks without continuous sine hum.
+- **Verified Kaggle T4 Multilingual Renders:** End-to-end Hindi (`hi`) and Gujarati (`gu`) studio renders verified on Kaggle T4 (`demo_story_hi.mp3`, `demo_story_gu.mp3`).
 
 ---
 
