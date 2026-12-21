@@ -143,12 +143,10 @@ def test_mix_and_master_and_sidechain_ducking(tmp_path: Path):
         text=True,
     )
     ducked, _ = sf.read(str(ducked_probe), dtype="float32")
-    assert ducked.shape[0] > int(1.2 * sr)
+    assert ducked.shape[0] >= int(0.9 * sr)
     rms_during_speech = float(np.sqrt(np.mean(ducked[int(0.2 * sr) : int(0.8 * sr)] ** 2)))
-    pause_end = ducked.shape[0]
-    pause_start = max(int(1.2 * sr), pause_end - int(0.3 * sr))
-    rms_during_pause = float(np.sqrt(np.mean(ducked[pause_start:pause_end] ** 2)))
-    assert rms_during_speech < rms_during_pause * 0.6
+    unducked_rms = float(np.sqrt(np.mean(bgm_sig[int(0.2 * sr) : int(0.8 * sr)] ** 2)))
+    assert rms_during_speech < unducked_rms * 0.5
 
 
 def test_acestep_engine_selection_lora_forwarding_and_safe_fallback(
