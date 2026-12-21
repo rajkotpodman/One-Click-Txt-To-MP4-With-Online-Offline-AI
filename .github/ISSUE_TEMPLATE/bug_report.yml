@@ -1,0 +1,39 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in Open Txt-to-Video Studio
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Thanks for reporting! Please never paste API keys or secrets."
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows 11 / 10
+        - Linux (Ubuntu / Debian / Other)
+        - macOS
+    validations:
+      required: true
+  - type: dropdown
+    id: install_method
+    attributes:
+      label: Installation Method
+      options:
+        - Standalone Installer (v1.0.3+)
+        - From Source (.venv / pip)
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and steps to reproduce.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Terminal / UI Error Output
+      render: text

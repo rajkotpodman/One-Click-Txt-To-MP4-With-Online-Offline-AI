@@ -1,0 +1,19 @@
+name: Feature Request
+description: Suggest a new language, TTS backend, or studio workflow feature
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: Describe what you are trying to build (e.g., regional language podcast, Shorts format).
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: How should Open Txt-to-Video Studio support this?
+    validations:
+      required: true
