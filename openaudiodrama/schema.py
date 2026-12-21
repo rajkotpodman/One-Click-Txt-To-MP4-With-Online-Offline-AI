@@ -21,6 +21,7 @@ class DialogueLine(BaseModel):
     wer: Optional[float] = None
     attempts: int = 0
     audio_path: Optional[str] = None
+    tts_engine: Optional[str] = None
 
 
 class Scene(BaseModel):
@@ -32,6 +33,9 @@ class Scene(BaseModel):
     bgm_mood: str
     bgm_lora: Optional[str] = None
     bgm_path: Optional[str] = None
+    prosody_rate: Optional[float] = None
+    prosody_pitch_hz: Optional[int] = None
+    tts_engine: Optional[str] = None
     lines: List[DialogueLine] = Field(default_factory=list)
 
 
@@ -40,7 +44,15 @@ class StoryManifest(BaseModel):
 
     project_name: str
     language: str = "en"
-    tts_engine: Literal["kokoro_cpu", "voxcpm2_gpu"] = "kokoro_cpu"
+    tts_engine: Literal[
+        "kokoro_cpu",
+        "voxcpm2_gpu",
+        "edge_tts",
+        "google_cloud",
+        "azure_speech",
+        "expressive",
+        "auto",
+    ] = "kokoro_cpu"
     scenes: List[Scene] = Field(default_factory=list)
 
     def save(self, path: Union[str, Path]) -> Path:

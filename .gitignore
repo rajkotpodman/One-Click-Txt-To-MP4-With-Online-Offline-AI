@@ -1,21 +1,35 @@
 # Secrets & Credentials
 .env
+.env*
 *.key
+*.secret.ps1
 kaggle.json
+credentials.json
 
 # Virtual Environments
 venv/
 .venv/
 
-# Python Cache
+# Python Cache & Build Artifacts
 __pycache__/
 *.py[cod]
 *$py.class
+build/
+dist/
+*.egg-info/
 
 # Models, Outputs & Workspace
 models/
 outputs/
 workspace/
+workspace/*_audio/
+workspace/*.mp3
+workspace/*.mp4
+
+# Personal Draft Scripts
+jig2.txt
+cleaned-single-host-hindi-podcast-script-52-lines.txt
+expanded-human-like-hindi-speech-script.txt
 
 # Audio & Model Artifacts
 *.wav
