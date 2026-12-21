@@ -2,23 +2,36 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$ROOT_DIR"
+
 DIST_DIR="$ROOT_DIR/dist"
-STAGE_DIR="$ROOT_DIR/build/macos_dmg"
+mkdir -p "$DIST_DIR" build/bin
 
-rm -rf "$STAGE_DIR"
-mkdir -p "$STAGE_DIR/Open Txt-to-Video Studio" "$DIST_DIR"
+python3 -m pip install --upgrade pip
+pip install "pydantic>=2.7.0" "numpy>=1.26.0" "soundfile>=0.12.1" "edge-tts>=7.0.0" "gradio>=5.0.0" "httpx>=0.27.0" "imageio-ffmpeg>=0.5.1" "faster-whisper>=1.1.0" "jiwer>=3.0.4" "kokoro-onnx>=0.4.0" "pyinstaller>=6.0.0"
+pip install --no-deps -e .
 
-cp -R "$ROOT_DIR/openaudiodrama" "$STAGE_DIR/Open Txt-to-Video Studio/"
-cp -R "$ROOT_DIR/app" "$STAGE_DIR/Open Txt-to-Video Studio/"
-cp -R "$ROOT_DIR/packaging" "$STAGE_DIR/Open Txt-to-Video Studio/"
-cp "$ROOT_DIR/pyproject.toml" "$ROOT_DIR/README.md" "$ROOT_DIR/LICENSE" "$STAGE_DIR/Open Txt-to-Video Studio/"
-cp "$ROOT_DIR/packaging/macos/install_open_txt_to_video_studio.command" "$STAGE_DIR/Open Txt-to-Video Studio/Install Studio.command"
-chmod +x "$STAGE_DIR/Open Txt-to-Video Studio/Install Studio.command"
+FFMPEG_BIN="$(python3 -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
+cp "$FFMPEG_BIN" build/bin/ffmpeg
+chmod +x build/bin/ffmpeg
 
-if command -v hdiutil >/dev/null 2>&1; then
-  hdiutil create -volname "Open Txt-to-Video Studio" -srcfolder "$STAGE_DIR" -ov -format UDZO "$DIST_DIR/Open-Txt-To-Video-Studio-macos.dmg"
-  echo "[OK] Built $DIST_DIR/Open-Txt-To-Video-Studio-macos.dmg"
-else
-  tar -czf "$DIST_DIR/Open-Txt-To-Video-Studio-macos.tar.gz" -C "$STAGE_DIR" .
-  echo "[OK] hdiutil not available; built tarball $DIST_DIR/Open-Txt-To-Video-Studio-macos.tar.gz"
-fi
+pyinstaller --noconfirm --clean --onedir --windowed \
+  --name "Open Txt-to-Video Studio" \
+  --add-data "openaudiodrama:openaudiodrama" \
+  --add-data "app:app" \
+  --add-data "kaggle_worker:kaggle_worker" \
+  --add-data "samples:samples" \
+  --add-binary "build/bin/ffmpeg:." \
+  --collect-all gradio \
+  --collect-all gradio_client \
+  --collect-all safehttpx \
+  --collect-all groovy \
+  --collect-all edge_tts \
+  --collect-all imageio_ffmpeg \
+  --collect-all faster_whisper \
+  --collect-all kokoro_onnx \
+  packaging/launcher.py
+
+# Package standalone .app into Open-Txt-To-Video-Studio-macos.zip
+(cd "$DIST_DIR" && ditto -c -k --sequesterRsrc --keepParent "Open Txt-to-Video Studio.app" "Open-Txt-To-Video-Studio-macos.zip")
+echo "[OK] Built $DIST_DIR/Open-Txt-To-Video-Studio-macos.zip"

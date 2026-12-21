@@ -14,12 +14,15 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build Standalone PyInstaller Bundle
+        run: powershell -ExecutionPolicy Bypass -File packaging\windows\build_standalone.ps1
       - name: Install Inno Setup
         run: choco install innosetup -y
       - name: Build Windows Setup EXE
-        run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          iscc packaging\windows\installer.iss
+        run: iscc packaging\windows\installer.iss
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installer
@@ -29,27 +32,40 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build macOS DMG
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build Standalone macOS .app & ZIP
         run: |
-          chmod +x packaging/macos/build_dmg.sh packaging/macos/install_open_txt_to_video_studio.command
+          chmod +x packaging/macos/build_dmg.sh
           ./packaging/macos/build_dmg.sh
       - uses: actions/upload-artifact@v4
         with:
           name: macos-installer
-          path: dist/Open-Txt-To-Video-Studio-macos.*
+          path: dist/Open-Txt-To-Video-Studio-macos.zip
 
   build-linux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build Linux Package
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install AppImage & Devanagari Font Tooling
         run: |
-          chmod +x packaging/linux/build_appimage.sh packaging/linux/install_open_txt_to_video_studio.sh
-          ./packaging/linux/build_appimage.sh
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-core libfuse2 wget
+          wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -O /tmp/appimagetool
+          chmod +x /tmp/appimagetool
+          sudo mv /tmp/appimagetool /usr/local/bin/appimagetool
+      - name: Build Standalone Linux AppImage
+        run: |
+          chmod +x packaging/linux/build_appimage.sh
+          APPIMAGE_EXTRACT_AND_RUN=1 ./packaging/linux/build_appimage.sh
       - uses: actions/upload-artifact@v4
         with:
           name: linux-installer
-          path: dist/Open-Txt-To-Video-Studio-linux-x86_64.*
+          path: dist/Open-Txt-To-Video-Studio-x86_64.AppImage
 
   publish-release:
     needs: [build-windows, build-macos, build-linux]
@@ -60,9 +76,14 @@ jobs:
         with:
           path: release-artifacts
           merge-multiple: true
-      - name: Publish Installers to GitHub Release
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-artifacts
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Publish Standalone Installers to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG_NAME="${GITHUB_REF#refs/tags/}"
-          gh release create "$TAG_NAME" release-artifacts/* -R "${{ github.repository }}" --title "Open Txt-to-Video Studio $TAG_NAME" --notes "Cross-platform bootstrap installers for Windows, macOS, and Linux." || gh release upload "$TAG_NAME" release-artifacts/* -R "${{ github.repository }}" --clobber
+          gh release create "$TAG_NAME" release-artifacts/* -R "${{ github.repository }}" --title "Open Txt-to-Video Studio $TAG_NAME" --notes "Standalone cross-platform installers with bundled Python runtime, Gradio Studio UI, edge-tts, and static FFmpeg." || gh release upload "$TAG_NAME" release-artifacts/* -R "${{ github.repository }}" --clobber
