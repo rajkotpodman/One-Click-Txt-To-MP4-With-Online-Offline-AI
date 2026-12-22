@@ -79,6 +79,8 @@ def mix_and_master(
     out_dir: Path,
     bgm_engine_name: str = "procedural",
     allow_unverified: bool = False,
+    single_bgm_bed: bool = True,
+    target_sample_rate: int = 44100,
 ) -> Dict[str, object]:
     """Assemble voice, generate/duck BGM, master, and export MP3 + chaptered M4B."""
     manifest_path = Path(manifest_path)
@@ -114,25 +116,42 @@ def mix_and_master(
 
     scene_by_id = {s.scene_id: s for s in manifest.scenes}
     bgm_paths: List[Path] = []
-    for idx, timing in enumerate(scene_timings):
-        scene_id = str(timing["scene_id"])
-        scene = scene_by_id[scene_id]
-        existing_bgm = _resolve_existing_path(scene.bgm_path)
-        if existing_bgm is not None and existing_bgm.exists() and existing_bgm.stat().st_size > 1000:
-            bgm_paths.append(existing_bgm)
-            continue
-
-        scene_dur = max(2.0, float(timing["end_sec"]) - float(timing["start_sec"])) + 3.0
-        target_bgm = bgm_dir / f"{scene_id}.wav"
+    if single_bgm_bed:
+        primary_mood = str(scene_timings[0].get("bgm_mood") or "warm subtle cinematic ambient")
+        bed_path = bgm_dir / "consistent_bed.wav"
+        bed_lora = scene_by_id[str(scene_timings[0]["scene_id"])].bgm_lora
+        bed_dur = min(60.0, max(2.0, total_dur) + 3.0)
         bgm_engine.generate_bgm(
-            mood=scene.bgm_mood,
-            duration_sec=scene_dur,
-            output_path=target_bgm,
-            lora=scene.bgm_lora,
-            seed=42 + idx,
+            mood=primary_mood,
+            duration_sec=bed_dur,
+            output_path=bed_path,
+            lora=bed_lora,
+            seed=42,
         )
-        scene.bgm_path = _to_stored_path(target_bgm)
-        bgm_paths.append(target_bgm)
+        stored_bed = _to_stored_path(bed_path)
+        for timing in scene_timings:
+            scene_by_id[str(timing["scene_id"])].bgm_path = stored_bed
+        bgm_paths.append(bed_path)
+    else:
+        for idx, timing in enumerate(scene_timings):
+            scene_id = str(timing["scene_id"])
+            scene = scene_by_id[scene_id]
+            existing_bgm = _resolve_existing_path(scene.bgm_path)
+            if existing_bgm is not None and existing_bgm.exists() and existing_bgm.stat().st_size > 1000:
+                bgm_paths.append(existing_bgm)
+                continue
+
+            scene_dur = max(2.0, float(timing["end_sec"]) - float(timing["start_sec"])) + 3.0
+            target_bgm = bgm_dir / f"{scene_id}.wav"
+            bgm_engine.generate_bgm(
+                mood=scene.bgm_mood,
+                duration_sec=scene_dur,
+                output_path=target_bgm,
+                lora=scene.bgm_lora,
+                seed=42 + idx,
+            )
+            scene.bgm_path = _to_stored_path(target_bgm)
+            bgm_paths.append(target_bgm)
 
     manifest.save(manifest_path)
 
@@ -146,7 +165,8 @@ def mix_and_master(
     filter_parts: List[str] = []
     if len(bgm_paths) == 1:
         filter_parts.append(
-            f"[1:a]aresample=48000,aformat=channel_layouts=stereo,"
+            f"[1:a]aresample={target_sample_rate},aformat=channel_layouts=stereo,"
+            f"aloop=loop=-1:size=2000000000,"
             f"atrim=0:{total_dur:.3f},asetpts=PTS-STARTPTS,volume=0.35[bgm_bed]"
         )
     else:
@@ -158,12 +178,12 @@ def mix_and_master(
             )
             prev_label = out_label
         filter_parts.append(
-            f"[{prev_label}]aresample=48000,aformat=channel_layouts=stereo,"
+            f"[{prev_label}]aresample={target_sample_rate},aformat=channel_layouts=stereo,"
             f"atrim=0:{total_dur:.3f},asetpts=PTS-STARTPTS,volume=0.35[bgm_bed]"
         )
 
     filter_parts.append(
-        "[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[voice_sc][voice_mix]"
+        f"[0:a]aresample={target_sample_rate},aformat=channel_layouts=stereo,asplit=2[voice_sc][voice_mix]"
     )
     filter_parts.append(
         "[bgm_bed][voice_sc]sidechaincompress=threshold=0.02:ratio=6:attack=40:release=450[bgm_ducked]"
@@ -184,7 +204,7 @@ def mix_and_master(
             "-c:a",
             "pcm_s16le",
             "-ar",
-            "48000",
+            str(target_sample_rate),
             str(master_wav),
         ],
         check=True,

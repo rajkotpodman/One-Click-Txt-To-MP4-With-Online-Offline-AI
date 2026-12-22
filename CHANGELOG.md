@@ -1,13 +1,7 @@
 # Changelog
 
-## v1.0.2 (2026-12-21)
-- **Creator Dark Studio UI (`app/studio_ui.py`):** YouTube/Creator dark theme, Tab 1 One-Click Hindi `.txt -> MP4` workflow with Groq/Gemini key validation, optional Google Cloud / Azure TTS accordion, and Pro/Store quick actions.
-- **Automated Hindi Text-to-MP4 Agent (`openaudiodrama/agent/`):** Locked `groq` (`openai/gpt-oss-120b` -> `llama-3.3-70b-versatile`), `hi-IN-SwaraNeural`, hum-free `-16 LUFS` BGM, and `1080x1920` white-to-yellow auto-scrolling karaoke MP4.
-- **Cross-Platform Bootstrap Installers (`packaging/`):** Windows (`.ps1` + Inno Setup `.iss`), macOS (`.command` + `.dmg` builder), and Linux (`.sh` + `.AppImage` builder) + GitHub Actions release workflow.
-- **Multi-Language AI Plugin & 3-Engine TTS Routing:** 14 languages, `google_cloud` -> `azure_speech` -> `edge_tts` fallback, and PyAV-free `faster-whisper` QC.
-
-## v1.0.1 (2026-12-18)
-- Backported Kaggle-verified VoxCPM2 speaker-anchor pairing and PyAV-free Whisper QC.
-
-## v1.0.0 (2026-12-18)
-- Initial release of OpenAudioDrama (Local 8 GB CPU Draft + Kaggle T4 Studio + HF Static Space).
+## v1.0.0 (2026-12-22)
+- **Universal Custom AI Provider System:** Added `openaudiodrama/ai_providers.py` and `openaudiodrama/tts/custom_openai_tts.py` supporting Online (Groq, OpenAI, Gemini, OpenRouter, DeepSeek, Recraft), Local/Offline (Ollama, LM Studio, LocalAI, vLLM, Kokoro-FastAPI), and Custom URL+API endpoints with live `/models` discovery for Text, SVG, and TTS roles.
+- **Dark-Studio Line-Art SVG Engine:** Added `openaudiodrama/video/scene_planner.py`, `card_templates.py`, `card_renderer.py`, and `topic_video_composer.py` with `is_rich_svg()` quality gate, topic-neutral fallback SVGs, 5-second beat pacing, and locked top single-line captions (`Alignment: 8`, `MarginV: 85`).
+- **Gradio Dark Studio UI:** Updated `app/studio_ui.py` with high-contrast Dark Studio styling, pasted `.txt` input, 30s fast topic preview toggle, and **Burn Top Captions** enabled by default.
+- **Cross-OS Release Workflows:** Added `.github/workflows/ci.yml` and `.github/workflows/release.yml` for Windows, macOS, and Linux standalone builds.

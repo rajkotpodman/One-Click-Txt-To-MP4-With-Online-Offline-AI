@@ -1,25 +1,10 @@
-# Contributing to Open Txt-to-Video Studio
+# Contributing to One-Click Txt-to-MP4 With Online & Offline AI
 
-We welcome bug reports, documentation improvements, and pull requests!
-
-## Development Setup
-1. Fork and clone the repository:
+1. Fork and clone the repository locally.
+2. Create a Python 3.10+ virtual environment and install local dependencies (`pip install -r requirements-local.txt`).
+3. Keep all secrets, API keys, `.env`, `credentials.json`, `ai_providers.json`, and `workspace/` media files out of commits.
+4. Preserve the 3-engine TTS routing (`google_cloud_engine.py`, `azure_speech_engine.py`, `runner.py`) and ensure all tests pass before opening a PR:
    ```bash
-   git clone https://github.com/rajkotpodman/open-txt-to-video-studio.git
-   cd open-txt-to-video-studio
-   ```
-2. Create a virtual environment and install dependencies:
-   ```bash
-   python -m venv .venv
-   pip install -r requirements-local.txt
-   ```
-3. Run the test suite (mocked, zero external API keys required):
-   ```bash
-   pytest -v
+   pytest -q
    python -m app.studio_ui --check-only
    ```
-
-## Guidelines
-- Keep unit tests fast and offline (mock external HTTP/API calls).
-- Never commit API keys, `.env*` files, `credentials.json`, or large media binaries (`*.mp3`, `*.mp4`, `*.wav`).
-- Preserve existing 3-engine TTS routing and crash-safe atomic manifest writes.

@@ -1,4 +1,4 @@
-name: Release Installers
+name: Release Standalone Installers
 
 on:
   push:
@@ -86,4 +86,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG_NAME="${GITHUB_REF#refs/tags/}"
-          gh release create "$TAG_NAME" release-artifacts/* -R "${{ github.repository }}" --title "Open Txt-to-Video Studio $TAG_NAME" --notes "Standalone cross-platform installers with bundled Python runtime, Gradio Studio UI, edge-tts, and static FFmpeg." || gh release upload "$TAG_NAME" release-artifacts/* -R "${{ github.repository }}" --clobber
+          gh release create "$TAG_NAME" release-artifacts/* -R "${{ github.repository }}" --title "One-Click Txt-to-MP4 Studio $TAG_NAME" --notes "Standalone cross-platform installers with bundled Python runtime, Gradio Dark Studio UI, Universal Online/Offline AI Providers, Dark-Studio SVG Director, edge-tts, and static FFmpeg." || gh release upload "$TAG_NAME" release-artifacts/* -R "${{ github.repository }}" --clobber

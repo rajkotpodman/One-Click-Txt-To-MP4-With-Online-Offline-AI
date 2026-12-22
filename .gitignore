@@ -2,9 +2,12 @@
 .env
 .env*
 *.key
+*.pem
+*.p12
 *.secret.ps1
 kaggle.json
 credentials.json
+ai_providers.json
 
 # Virtual Environments
 venv/
@@ -14,6 +17,11 @@ venv/
 __pycache__/
 *.py[cod]
 *$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.cache/
+*.log
 build/
 dist/
 *.egg-info/
@@ -28,6 +36,7 @@ workspace/*.mp4
 
 # Personal Draft Scripts
 jig2.txt
+jig3.txt
 cleaned-single-host-hindi-podcast-script-52-lines.txt
 expanded-human-like-hindi-speech-script.txt
 

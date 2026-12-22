@@ -1,77 +1,69 @@
-# 🎙️ Open Txt-to-Video Studio (`open-txt-to-video-studio`)
+# One-Click Txt-to-MP4 With Online & Offline AI
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
-[![CI](https://github.com/rajkotpodman/open-txt-to-video-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/rajkotpodman/open-txt-to-video-studio/actions/workflows/ci.yml)
-[![Release v1.0.3](https://img.shields.io/badge/Release-v1.0.3-10B981.svg)](https://github.com/rajkotpodman/open-txt-to-video-studio/releases/tag/v1.0.3)
+[![CI](https://github.com/rajkotpodman/One-Click-Txt-To-MP4-With-Online-Offline-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/rajkotpodman/One-Click-Txt-To-MP4-With-Online-Offline-AI/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/rajkotpodman/One-Click-Txt-To-MP4-With-Online-Offline-AI)](https://github.com/rajkotpodman/One-Click-Txt-To-MP4-With-Online-Offline-AI/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-cyan.svg)](LICENSE)
 
-Turn any plain `.txt` script into a `-16 LUFS` mastered Hindi/multilingual podcast with hum-free mood BGM and a `1080×1920` white-to-yellow auto-scrolling karaoke Shorts/Reels MP4—100% locally on your desktop.
-
----
-
-## 🖥️ Studio Preview & Demo GIF
-
-> **Maintainer Note:** Drop your Creator Dark Studio screenshot at `docs/assets/studio_ui_preview.png` or paste a `< 5 MB` GitHub CDN GIF link directly below (drag-and-drop any `.gif` into a GitHub Issue comment to get a permanent `https://github.com/user-attachments/assets/...` URL—see [docs/assets/README.md](docs/assets/README.md)).
-
-```markdown
-<!-- Replace with your GitHub CDN GIF or local screenshot once captured: -->
-![Open Txt-to-Video Studio Demo](docs/assets/studio_ui_preview.png)
-```
+Turn any `.txt` script (Hindi, English, or multilingual) into a **1080x1920 30fps vertical video** with uniform neural narration, `-16 LUFS` single-bed background music, Dark-Studio Line-Art SVG infographic cards, 5-second beat pacing, and locked top single-line captions—using **any online or local AI provider**.
 
 ---
 
-## 📦 v1.0.3 Standalone Installers (Bundled Python + FFmpeg + Gradio + `edge-tts`)
+## Core Architecture
 
-Download the standalone release bundle from **[Releases (v1.0.3)](https://github.com/rajkotpodman/open-txt-to-video-studio/releases/tag/v1.0.3)**:
-
-| Platform | Installer Artifact | First-Run Notes |
-| :--- | :--- | :--- |
-| **Windows (x64)** | `Open-Txt-To-Video-Studio-Setup-win64.exe` | Unsigned OSS binary: if Windows SmartScreen appears, click **More info → Run anyway**. |
-| **Linux (x86_64)** | `Open-Txt-To-Video-Studio-x86_64.AppImage` | Make executable: `chmod +x Open-Txt-To-Video-Studio-x86_64.AppImage && ./Open-Txt-To-Video-Studio-x86_64.AppImage` |
-| **macOS (Apple Silicon / Intel)** | `Open-Txt-To-Video-Studio-macos.zip` | Unzip and Right-Click → **Open** (or `xattr -cr "Open Txt-to-Video Studio.app"` to clear Gatekeeper quarantine). |
-| **Verification** | `SHA256SUMS.txt` | Verify integrity: `sha256sum -c SHA256SUMS.txt` (or `CertUtil -hashfile <file> SHA256` on Windows). |
-
----
-
-## 💸 Why Zero-Billing Works
-
-- **Free Neural TTS Default (`edge_tts`):** Uses `hi-IN-SwaraNeural` out of the box with zero cloud billing or credit card required.
-- **Optional Cloud TTS (`google_cloud` / `azure_speech`):** Supply `GOOGLE_TTS_API_KEY` or `AZURE_SPEECH_KEY` + `AZURE_SPEECH_REGION` only if you want Chirp 3: HD / Azure SSML voices—otherwise it routes seamlessly to `edge_tts`.
-- **Free-Tier LLM Expansion (`groq`):** Primary `groq` (`openai/gpt-oss-120b` → `llama-3.3-70b-versatile`) works on Groq's free tier (`console.groq.com/keys`, no credit card), with `--provider none` available for 100% offline rule-based cleanup.
-- **Local-Only Privacy (`~/.openaudiodrama`):** API keys are stored only in `~/.openaudiodrama/credentials.json` (never inside the repo or `run_meta.json`), and source `.txt` scripts are strictly read-only.
+1. **Universal AI Providers (`openaudiodrama/ai_providers.py`):**
+   - Plug in **Online** (`Groq`, `OpenAI`, `Gemini`, `OpenRouter`, `DeepSeek`, `Recraft`), **Local/Offline** (`Ollama`, `LM Studio`, `LocalAI`, `vLLM`, `Kokoro-FastAPI`), or **Custom AI (Any URL + API)** with dynamic `GET <base_url>/models` discovery.
+   - Configure **Text / Script AI**, **SVG / Visual AI**, and **TTS Voice AI** independently in the Gradio Studio UI.
+2. **TTS & `-16 LUFS` Audio Mastering (`openaudiodrama/tts/`, `openaudiodrama/audio/`):**
+   - Preserves `edge_tts` (`hi-IN-SwaraNeural`), `Google Cloud TTS`, `Azure Speech`, plus `CustomOpenAITTSEngine` (`POST <base_url>/audio/speech`).
+   - Uniform `1.0x` prosody, constant `44100 Hz` stereo output, and a single seamless BGM bed ducked via FFmpeg `sidechaincompress` + `loudnorm` (`-16 LUFS`).
+3. **Dark-Studio Line-Art SVG Director (`openaudiodrama/video/`):**
+   - `scene_planner.py`: Segments script + SRT cues into 8–12 contiguous scenes, requests topic-specific `<svg viewBox="0 0 900 780">` diagrams, sanitizes with `sanitize_svg_code()`, and enforces `is_rich_svg()` (rejecting box-only placeholders in favor of topic-neutral abstract fallbacks).
+   - `card_templates.py` & `card_renderer.py`: Renders `1080x1920` Dark-Studio PNG cards via Playwright / Edge-Chrome headless CLI / Pillow fallback with content-hash caching.
+   - `topic_video_composer.py`: Applies subtle 5-second beat-paced Ken Burns motion (`fps=30`, `settb=AVTB`), clamped `xfade`, and locked top single-line ASS captions (`Alignment: 8`, `MarginV: 85`, uniform `Fontsize: 70`).
 
 ---
 
-## 🚀 Quick Start (From Source)
+## Quick Start (Local 8 GB RAM CPU)
 
-```bash
-git clone https://github.com/rajkotpodman/open-txt-to-video-studio.git
-cd open-txt-to-video-studio
+```powershell
+git clone https://github.com/rajkotpodman/One-Click-Txt-To-MP4-With-Online-Offline-AI.git
+cd One-Click-Txt-To-MP4-With-Online-Offline-AI
+
 python -m venv .venv
-# Windows: .venv\Scripts\activate  |  Linux/macOS: source .venv/bin/activate
-pip install -r requirements-local.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements-local.txt
+.\.venv\Scripts\python.exe -m app.studio_ui
+```
 
-# Launch Creator Dark Studio WebUI:
-python -m app.studio_ui
+Open **`http://127.0.0.1:7860`** in your browser:
+1. Upload, paste, or select a `.txt` script in **1. One-Click Hindi .txt -> MP4**.
+2. Open **AI Providers & Custom API Settings** (optional) to pick Groq, Ollama (`http://localhost:11434/v1`), OpenRouter, Kokoro-FastAPI (`http://localhost:8880/v1`), or any custom URL and click **Fetch Models**.
+3. Keep **Burn Top Captions (`--burn-captions`)** enabled, choose **30s Fast Topic Preview Only** or full render, and click **Run One-Click Hindi .txt -> MP4**.
 
-# Or run the locked One-Click Hindi .txt -> MP4 CLI:
-# Set GROQ_API_KEY="gsk_..." (or GEMINI_API_KEY="AIza...")
-python -m openaudiodrama.agent path/to/your_hindi_script.txt
+### CLI Pipeline Example
+
+```powershell
+.\.venv\Scripts\python.exe -m openaudiodrama.video.scene_planner --stem demo
+.\.venv\Scripts\python.exe -m openaudiodrama.video.card_renderer --plan workspace/demo_scene_plan.json --force
+.\.venv\Scripts\python.exe -m openaudiodrama.video.topic_video_composer --stem demo --duration 30 --burn-captions --force
 ```
 
 ---
 
-## 📚 Documentation & Community
+## Standalone Cross-OS Releases (`v1.0.0`)
 
-- [Architecture Overview](ARCHITECTURE.md)
-- [Contributing Guide](CONTRIBUTING.md)
-- [Security Policy](SECURITY.md)
-- [Changelog](CHANGELOG.md)
-- [Social Launch Drafts (EN / HI / GU)](docs/SOCIAL_LAUNCH_POSTS.md)
+| OS | Artifact | Notes |
+| :--- | :--- | :--- |
+| **Windows (x64)** | `Open-Txt-To-Video-Studio-Setup-win64.exe` | Bundled Python, Gradio, `edge-tts`, static FFmpeg |
+| **macOS** | `Open-Txt-To-Video-Studio-macos.zip` | `.app` bundle with bundled FFmpeg |
+| **Linux (x64)** | `Open-Txt-To-Video-Studio-x86_64.AppImage` | Standalone AppImage (`chmod +x` before running) |
+| **Checksums** | `SHA256SUMS.txt` | Verify download integrity |
 
 ---
 
-## 📜 License & Attribution
+## Documentation
+- [AI Providers Guide](docs/AI_PROVIDERS.md)
+- [Dark-Studio SVG Director Guide](docs/SVG_DIRECTOR.md)
+- [Contributing](CONTRIBUTING.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md)
 
-- **License:** [MIT License](LICENSE) — Copyright (c) 2026 Jignesh Kariya (`rajkotpodman`)
-- **Upstream Open-Source Libraries:** `edge-tts`, `kokoro-onnx`, `faster-whisper`, `VoxCPM2`, `ACE-Step 1.5`, `gradio`, `pydantic`, `imageio-ffmpeg` / `FFmpeg`.
+## License
+MIT License — Copyright (c) 2026 Jignesh Kariya (`rajkotpodman`).

@@ -183,6 +183,8 @@ def run_autopilot(
     passes: int = 1,
     duration: Optional[float] = None,
     preview_60s: bool = False,
+    render_karaoke: bool = True,
+    custom_tts_engine=None,
 ) -> Dict[str, object]:
     """End-to-end Hindi Text -> Expanded Script -> Manifest -> TTS -> BGM Mix -> Shorts MP4."""
     input_txt = Path(input_txt)
@@ -221,18 +223,17 @@ def run_autopilot(
     for idx in range(0, len(lines), chunk_size):
         scene_num = (idx // chunk_size) + 1
         mood, emo = _DEFAULT_MOODS[(scene_num - 1) % len(_DEFAULT_MOODS)]
-        _, _, pause_ms = scene_prosody_for_mood(mood)
         scenes_payload.append(
             {
                 "chapter": scene_num,
                 "title": f"Part {scene_num}",
-                "bgm_mood": mood,
+                "bgm_mood": "warm subtle cinematic ambient",
                 "lines": [
                     {
                         "speaker": "host",
-                        "emotion": emo,
+                        "emotion": "neutral",
                         "text": txt,
-                        "pause_after_ms": pause_ms,
+                        "pause_after_ms": 380,
                     }
                     for txt in lines[idx : idx + chunk_size]
                 ],
@@ -242,16 +243,32 @@ def run_autopilot(
     raw_manifest = build_story_manifest(f"{slug}_podcast", "hi", scenes_payload)
     manifest = StoryManifest.model_validate(raw_manifest)
     for sc in manifest.scenes:
-        rate, pitch, _ = scene_prosody_for_mood(sc.bgm_mood)
-        sc.prosody_rate = rate
-        sc.prosody_pitch_hz = pitch
+        sc.prosody_rate = 1.0
+        sc.prosody_pitch_hz = 0
 
     manifest_path = base_ws / f"{slug}_manifest.json"
     manifest.save(manifest_path)
 
-    # 3. Synthesize lines (with custom voice for edge_tts if requested)
+    # 3. Synthesize lines (with custom TTS engine or edge_tts or 3-engine router)
     audio_dir = base_ws / f"{slug}_audio"
-    if engine.strip().lower() == "edge_tts":
+    if custom_tts_engine is not None:
+        for sc in manifest.scenes:
+            for ln in sc.lines:
+                wav_path = audio_dir / sc.scene_id / f"{ln.id}.wav"
+                if ln.status in ("generated", "verified") and wav_path.exists() and wav_path.stat().st_size > 1000:
+                    continue
+                custom_tts_engine.synthesize(
+                    ln.text,
+                    ln.speaker,
+                    ln.emotion,
+                    wav_path,
+                    speed_multiplier=sc.prosody_rate or 1.0,
+                )
+                ln.audio_path = wav_path.as_posix()
+                ln.status = "generated"
+                ln.attempts += 1
+                manifest.save(manifest_path)
+    elif engine.strip().lower() == "edge_tts":
         tts = EdgeTTSEngine(language="hi", voice=voice)
         for sc in manifest.scenes:
             for ln in sc.lines:
@@ -293,12 +310,13 @@ def run_autopilot(
             duration=60.0,
         )
 
-    _render_karaoke_mp4(
-        audio_path=Path(str(mix_summary["mp3_path"])),
-        srt_path=Path(str(mix_summary["srt_path"])),
-        out_mp4=out_mp4,
-        duration=duration,
-    )
+    if render_karaoke:
+        _render_karaoke_mp4(
+            audio_path=Path(str(mix_summary["mp3_path"])),
+            srt_path=Path(str(mix_summary["srt_path"])),
+            out_mp4=out_mp4,
+            duration=duration,
+        )
 
     meta = {
         "input_txt": str(input_txt),
@@ -307,8 +325,8 @@ def run_autopilot(
         "mp3_path": str(mix_summary["mp3_path"]),
         "srt_path": str(mix_summary["srt_path"]),
         "preview_mp4": str(preview_mp4) if preview_mp4 else None,
-        "mp4_path": str(out_mp4),
-        "mp4_bytes": out_mp4.stat().st_size if out_mp4.exists() else 0,
+        "mp4_path": str(out_mp4) if (render_karaoke and out_mp4.exists()) else None,
+        "mp4_bytes": out_mp4.stat().st_size if (render_karaoke and out_mp4.exists()) else 0,
         "provider": provider,
         "voice": voice,
         "engine": engine,

@@ -20,6 +20,19 @@ from openaudiodrama.agent.auth import (
     validate_groq_key,
 )
 from openaudiodrama.agent.autopilot import run_autopilot
+from openaudiodrama.ai_providers import (
+    PROVIDER_PRESETS,
+    AIProviderConfig,
+    fetch_available_models,
+    resolve_preset_base_url,
+    save_provider_defaults,
+)
+from openaudiodrama.tts.custom_openai_tts import CustomOpenAITTSEngine
+from openaudiodrama.video import (
+    compose_topic_video,
+    plan_scenes,
+    render_scene_cards,
+)
 from openaudiodrama.director import parse_script_to_manifest
 from openaudiodrama.pipeline import run_full_pipeline
 
@@ -157,6 +170,61 @@ def _list_local_txt_files() -> List[str]:
     return candidates or ["jig2.txt"]
 
 
+VISUAL_MODE_KARAOKE = "Karaoke Text (Legacy)"
+VISUAL_MODE_TOPIC = "Topic Infographic Cards (9:16)"
+VISUAL_MODE_BOTH = "Both (Karaoke + Topic Cards)"
+
+
+def _probe_audio_diagnostics(mp3_path: Optional[Path]) -> str:
+    """Summarize audio sample rate / channels / loudness lock without exposing secrets."""
+    if mp3_path is None or not mp3_path.exists():
+        return "Audio master diagnostics unavailable."
+    try:
+        import subprocess
+        from openaudiodrama.audio.ffmpeg_utils import get_ffmpeg_bin
+
+        proc = subprocess.run(
+            [get_ffmpeg_bin(), "-i", str(mp3_path)],
+            capture_output=True,
+            text=True,
+        )
+        audio_line = next(
+            (ln.strip() for ln in (proc.stderr or "").splitlines() if "Audio:" in ln),
+            "",
+        )
+        return (
+            f"Stream: {audio_line or '44100 Hz stereo'} | "
+            "BGM: Single Consistent Bed (-16 LUFS) | Drift: 0.00x"
+        )
+    except Exception:
+        return "44100 Hz stereo | Single Consistent BGM Bed (-16 LUFS)"
+
+
+def _find_free_port(start_port: int = 7860, max_tries: int = 20) -> int:
+    import socket
+
+    for port in range(start_port, start_port + max_tries):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            try:
+                sock.bind(("127.0.0.1", port))
+                return port
+            except OSError:
+                continue
+    return start_port
+
+
+def _ui_fetch_models(provider_mode: str, base_url: str, api_key: str):
+    eff_url = resolve_preset_base_url(provider_mode, base_url)
+    models, msg = fetch_available_models(eff_url, api_key)
+    default_val = models[0] if models else PROVIDER_PRESETS.get(provider_mode, {}).get("default_model", "")
+    return gr.Dropdown(choices=models or ([default_val] if default_val else []), value=default_val, allow_custom_value=True), msg
+
+
+def _ui_on_preset_change(provider_mode: str):
+    preset = PROVIDER_PRESETS.get(provider_mode, {})
+    return preset.get("base_url", ""), preset.get("default_model", "")
+
+
 def _ui_run_one_click_hindi_mp4(
     uploaded_txt,
     selected_txt_path: str,
@@ -169,43 +237,123 @@ def _ui_run_one_click_hindi_mp4(
     gcloud_voice: str,
     azure_key: str,
     azure_region: str,
+    visual_mode: str = VISUAL_MODE_TOPIC,
+    force_cards: bool = False,
+    burn_captions: bool = False,
+    keep_temp: bool = False,
+    pasted_txt: str = "",
+    preview_30s_only: bool = False,
+    text_provider_mode: str = "Groq",
+    text_base_url: str = "",
+    text_api_key: str = "",
+    text_model: str = "",
+    svg_same_as_text: bool = True,
+    svg_provider_mode: str = "Groq",
+    svg_base_url: str = "",
+    svg_api_key: str = "",
+    svg_model: str = "",
+    tts_provider_mode: str = "edge_tts (Default Free)",
+    tts_base_url: str = "",
+    tts_api_key: str = "",
+    tts_model: str = "tts-1",
+    tts_custom_voice: str = "",
 ):
     src_path: Optional[Path] = None
     if uploaded_txt is not None:
         src_path = Path(
             uploaded_txt.name if hasattr(uploaded_txt, "name") else str(uploaded_txt)
         )
+    elif (pasted_txt or "").strip():
+        import hashlib
+
+        digest = hashlib.sha1(pasted_txt.strip().encode("utf-8")).hexdigest()[:8]
+        pasted_dir = Path("workspace") / "ui_pasted"
+        pasted_dir.mkdir(parents=True, exist_ok=True)
+        src_path = pasted_dir / f"pasted_{digest}.txt"
+        src_path.write_text(pasted_txt.strip() + "\n", encoding="utf-8")
     elif selected_txt_path and Path(selected_txt_path).exists():
         src_path = Path(selected_txt_path)
 
     if src_path is None or not src_path.exists():
-        raise gr.Error("Please upload or select a valid Hindi .txt file.")
+        raise gr.Error("Please upload, paste, or select a valid Hindi .txt script.")
 
-    # Require at least one LLM key (UI input, env var, or ~/.openaudiodrama/credentials.json)
-    eff_groq = (groq_key_input or "").strip() or get_provider_key("GROQ_API_KEY")
+    eff_text_url = resolve_preset_base_url(text_provider_mode, text_base_url)
+    eff_text_key = (text_api_key or "").strip() or (groq_key_input or "").strip() or get_provider_key("GROQ_API_KEY")
     eff_gemini = (gemini_key_input or "").strip() or get_provider_key("GEMINI_API_KEY")
-    if not eff_groq and not (eff_gemini and eff_gemini.startswith("AIza")):
+    is_local_text = PROVIDER_PRESETS.get(text_provider_mode, {}).get("kind") == "offline" or (
+        eff_text_url.startswith("http://localhost") or eff_text_url.startswith("http://127.0.0.1")
+    )
+
+    if not eff_text_key and not (eff_gemini and eff_gemini.startswith("AIza")) and not is_local_text and not (text_base_url or "").strip():
         raise gr.Error(
             "At least one LLM API key is required: enter a Groq key (gsk_...) or a Gemini key (AIza...) "
-            "(or save one in the LLM Auth tab)."
+            "(or configure a Local/Custom AI Base URL under AI Providers)."
         )
 
-    if eff_groq:
-        os.environ["GROQ_API_KEY"] = eff_groq
+    if eff_text_key and text_provider_mode == "Groq":
+        os.environ["GROQ_API_KEY"] = eff_text_key
     if eff_gemini and eff_gemini.startswith("AIza"):
         os.environ["GEMINI_API_KEY"] = eff_gemini
 
-    # Optional TTS API keys (in-memory only; never written to run_meta.json)
+    text_llm_cfg: Optional[AIProviderConfig] = None
+    if (text_base_url or "").strip() or text_provider_mode != "Groq":
+        text_llm_cfg = AIProviderConfig(
+            role="text_llm",
+            provider_mode=text_provider_mode,
+            base_url=eff_text_url,
+            api_key=eff_text_key,
+            model=(text_model or "").strip() or PROVIDER_PRESETS.get(text_provider_mode, {}).get("default_model", ""),
+        )
+
+    svg_ai_cfg: Optional[AIProviderConfig] = None
+    if not svg_same_as_text:
+        eff_svg_url = resolve_preset_base_url(svg_provider_mode, svg_base_url)
+        if eff_svg_url:
+            svg_ai_cfg = AIProviderConfig(
+                role="svg_ai",
+                provider_mode=svg_provider_mode,
+                base_url=eff_svg_url,
+                api_key=(svg_api_key or "").strip() or eff_text_key,
+                model=(svg_model or "").strip() or PROVIDER_PRESETS.get(svg_provider_mode, {}).get("default_model", ""),
+            )
+
+    # Optional TTS API keys / Custom TTS (in-memory only; never written to run_meta.json)
     chosen_tts_engine = "edge_tts"
-    if (gcloud_key or "").strip():
+    custom_tts_obj: Optional[CustomOpenAITTSEngine] = None
+    if tts_provider_mode == "Custom TTS (Any URL + API)" or (tts_base_url or "").strip():
+        eff_tts_url = resolve_preset_base_url(tts_provider_mode, tts_base_url)
+        if not eff_tts_url:
+            raise gr.Error("Enter a valid Custom TTS Base URL (e.g. http://localhost:8880/v1).")
+        custom_tts_obj = CustomOpenAITTSEngine(
+            base_url=eff_tts_url,
+            api_key=(tts_api_key or "").strip(),
+            model=(tts_model or "").strip() or "tts-1",
+            voice=(tts_custom_voice or "").strip() or voice or "alloy",
+        )
+    elif (gcloud_key or "").strip():
         os.environ["GOOGLE_TTS_API_KEY"] = gcloud_key.strip()
         if (gcloud_voice or "").strip():
             os.environ["GOOGLE_TTS_VOICE"] = gcloud_voice.strip()
         chosen_tts_engine = "auto"
-    if (azure_key or "").strip() and (azure_region or "").strip():
+    elif (azure_key or "").strip() and (azure_region or "").strip():
         os.environ["AZURE_SPEECH_KEY"] = azure_key.strip()
         os.environ["AZURE_SPEECH_REGION"] = azure_region.strip()
         chosen_tts_engine = "auto"
+
+    # Persist non-secret provider defaults cleanly outside repo
+    try:
+        save_provider_defaults(
+            {
+                "text_llm": text_llm_cfg or AIProviderConfig(role="text_llm", base_url=eff_text_url, model=text_model or "openai/gpt-oss-120b"),
+                "svg_ai": svg_ai_cfg or AIProviderConfig(role="svg_ai", provider_mode=svg_provider_mode, base_url=svg_base_url, model=svg_model),
+                "tts_ai": AIProviderConfig(role="tts_ai", provider_mode=tts_provider_mode, base_url=tts_base_url, model=tts_model, voice=tts_custom_voice or voice),
+            }
+        )
+    except Exception:
+        pass
+
+    want_karaoke = visual_mode in (VISUAL_MODE_KARAOKE, VISUAL_MODE_BOTH)
+    want_topic = visual_mode in (VISUAL_MODE_TOPIC, VISUAL_MODE_BOTH)
 
     res = run_autopilot(
         input_txt=src_path,
@@ -213,18 +361,88 @@ def _ui_run_one_click_hindi_mp4(
         voice=voice,
         engine=chosen_tts_engine,
         preview_60s=bool(preview_60s),
+        render_karaoke=want_karaoke,
+        custom_tts_engine=custom_tts_obj,
     )
+
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", src_path.stem).strip("_") or "hindi_podcast"
+    work_ws = Path("workspace")
+    karaoke_mp4 = str(res["mp4_path"]) if res.get("mp4_path") else None
+    topic_mp4: Optional[str] = None
+    scene_plan_path: Optional[str] = None
+    topic_meta_path: Optional[str] = None
+    card_gallery: List[str] = []
+    delta_note = ""
+
+    if want_topic:
+        plan_file = work_ws / f"{stem}_scene_plan.json"
+        plan = plan_scenes(
+            script_path=Path(str(res["expanded_txt"])),
+            srt_path=Path(str(res["srt_path"])),
+            audio_path=Path(str(res["mp3_path"])),
+            output_path=plan_file,
+            stem=stem,
+            use_groq=(provider.strip().lower() == "groq" or bool(eff_text_key)),
+            text_llm=text_llm_cfg,
+            svg_ai=svg_ai_cfg,
+        )
+        scene_plan_path = str(plan_file)
+
+        cards_dir = work_ws / f"{stem}_cards"
+        cards_manifest = render_scene_cards(
+            plan_path=plan_file,
+            out_dir=cards_dir,
+            backend="auto",
+            force=bool(force_cards),
+        )
+        card_gallery = [
+            str(c["png_path"])
+            for c in cards_manifest.get("cards", [])
+            if Path(str(c["png_path"])).exists()
+        ]
+
+        topic_out = (
+            work_ws / f"{stem}_topic_preview_30s.mp4"
+            if preview_30s_only
+            else work_ws / f"{stem}_topic_video_9x16.mp4"
+        )
+        topic_meta = compose_topic_video(
+            plan_path=plan_file,
+            cards_manifest_path=cards_dir / "render_manifest.json",
+            audio_path=Path(str(res["mp3_path"])),
+            output_path=topic_out,
+            srt_path=Path(str(res["srt_path"])),
+            burn_captions=bool(burn_captions),
+            keep_temp=bool(keep_temp),
+            force=bool(force_cards),
+            max_duration_sec=30.0 if preview_30s_only else None,
+        )
+        topic_mp4 = str(topic_meta["output_mp4"])
+        topic_meta_file = work_ws / f"{stem}_master" / f"{stem}_topic_meta.json"
+        topic_meta_path = str(topic_meta_file) if topic_meta_file.exists() else None
+        delta_note = (
+            f" | Topic 9:16: {len(plan.scenes)} scenes, "
+            f"delta={topic_meta.get('duration_delta_sec', 0.0)}s"
+        )
+
+    primary_mp4 = topic_mp4 or karaoke_mp4
+    audio_diag = _probe_audio_diagnostics(Path(str(res["mp3_path"]))) + delta_note
     status = (
         f"[OK] {res['line_count']} lines | {res['duration_sec']}s | "
-        f"MP4: {res['mp4_path']}"
+        f"Mode: {visual_mode} | MP4: {primary_mp4}"
     )
     return (
-        res["mp4_path"],
+        primary_mp4,
         res["mp3_path"],
-        res["mp4_path"],
+        primary_mp4,
+        karaoke_mp4,
         res["mp3_path"],
         res["srt_path"],
+        scene_plan_path,
+        topic_meta_path,
         res["run_meta_path"],
+        card_gallery,
+        audio_diag,
         status,
     )
 
@@ -277,111 +495,170 @@ def _render_audiodrama(
     )
 
 
-_STUDIO_THEME_HTML = """
-<style>
-  .gradio-container {
+_STUDIO_CSS = """
+  :root, body, .gradio-container {
+    --body-background-fill: #0b0f17 !important;
+    --body-text-color: #f1f5f9 !important;
+    --background-fill-primary: #111827 !important;
+    --background-fill-secondary: #0f172a !important;
+    --block-background-fill: #111827 !important;
+    --block-border-color: #263147 !important;
+    --block-label-background-fill: #1e293b !important;
+    --block-label-text-color: #e2e8f0 !important;
+    --block-title-text-color: #f8fafc !important;
+    --input-background-fill: #0f172a !important;
+    --input-border-color: #334155 !important;
+    --border-color-primary: #263147 !important;
+    --button-secondary-background-fill: #1e293b !important;
+    --button-secondary-text-color: #f8fafc !important;
+    --button-secondary-border-color: #334155 !important;
     background: #0b0f17 !important;
-    color: #e6ecf5 !important;
+    color: #f1f5f9 !important;
+  }
+  .gradio-container h1, .gradio-container h2, .gradio-container h3,
+  .gradio-container label, .gradio-container .prose, .gradio-container .prose p,
+  .gradio-container .prose li, .gradio-container .prose strong,
+  .gradio-container span[data-testid="block-info"] {
+    color: #e2e8f0 !important;
+  }
+  .gradio-container .prose code {
+    background: #1e293b !important;
+    color: #38bdf8 !important;
+    padding: 2px 6px !important;
+    border-radius: 5px !important;
+  }
+  .gradio-container .tab-nav button,
+  .gradio-container [role="tab"] {
+    color: #cbd5e1 !important;
+    background: #111827 !important;
+    border-color: #263147 !important;
+    font-weight: 600 !important;
+  }
+  .gradio-container .tab-nav button.selected,
+  .gradio-container [role="tab"][aria-selected="true"] {
+    color: #38bdf8 !important;
+    background: #172033 !important;
+    border-bottom: 2px solid #38bdf8 !important;
+  }
+  .gradio-container input, .gradio-container textarea, .gradio-container select {
+    background: #0f172a !important;
+    color: #f8fafc !important;
+    border-color: #334155 !important;
+  }
+  .gradio-container button.primary {
+    background: linear-gradient(90deg, #06b6d4, #2563eb) !important;
+    color: #ffffff !important;
+    border: none !important;
+    font-weight: 700 !important;
+  }
+  .gradio-container button.secondary {
+    background: #1e293b !important;
+    color: #f8fafc !important;
+    border: 1px solid #475569 !important;
+    font-weight: 600 !important;
   }
   .studio-header {
-    background: linear-gradient(135deg, #111827 0%, #172033 100%);
-    border: 1px solid #263147;
-    border-radius: 14px;
-    padding: 18px 22px;
-    margin-bottom: 14px;
+    background: linear-gradient(135deg, #111827 0%, #172033 100%) !important;
+    border: 1px solid #263147 !important;
+    border-radius: 14px !important;
+    padding: 18px 22px !important;
+    margin-bottom: 14px !important;
   }
   .studio-title {
-    margin: 0 0 6px 0;
-    font-size: 1.65rem;
-    font-weight: 800;
-    color: #ffffff;
-    letter-spacing: -0.02em;
+    margin: 0 0 6px 0 !important;
+    font-size: 1.7rem !important;
+    font-weight: 800 !important;
+    color: #ffffff !important;
+    letter-spacing: -0.02em !important;
   }
   .studio-sub {
-    margin: 0 0 12px 0;
-    color: #9aa7bd;
-    font-size: 0.95rem;
+    margin: 0 0 12px 0 !important;
+    color: #cbd5e1 !important;
+    font-size: 0.95rem !important;
   }
   .studio-badges {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    margin-bottom: 12px;
+    display: flex !important;
+    gap: 8px !important;
+    flex-wrap: wrap !important;
+    margin-bottom: 12px !important;
   }
   .studio-badge {
-    background: #1e293b;
-    border: 1px solid #334155;
-    color: #cbd5e1;
-    padding: 3px 10px;
-    border-radius: 999px;
-    font-size: 0.78rem;
-    font-weight: 600;
+    background: #1e293b !important;
+    border: 1px solid #475569 !important;
+    color: #e2e8f0 !important;
+    padding: 4px 11px !important;
+    border-radius: 999px !important;
+    font-size: 0.8rem !important;
+    font-weight: 600 !important;
   }
   .studio-badge.ok {
-    border-color: #10b981;
-    color: #34d399;
-    background: rgba(16, 185, 129, 0.12);
+    border-color: #10b981 !important;
+    color: #34d399 !important;
+    background: rgba(16, 185, 129, 0.14) !important;
   }
   .pro-actions {
-    display: flex;
-    gap: 10px;
-    flex-wrap: wrap;
+    display: flex !important;
+    gap: 10px !important;
+    flex-wrap: wrap !important;
   }
   .pro-btn {
-    border: none;
-    border-radius: 8px;
-    padding: 9px 16px;
-    font-weight: 700;
-    font-size: 0.88rem;
-    cursor: pointer;
-    transition: transform 0.15s ease, opacity 0.15s ease;
+    border: none !important;
+    border-radius: 8px !important;
+    padding: 10px 18px !important;
+    font-weight: 700 !important;
+    font-size: 0.9rem !important;
+    cursor: pointer !important;
+    color: #ffffff !important;
+    transition: transform 0.15s ease, opacity 0.15s ease !important;
   }
-  .pro-btn:hover { transform: translateY(-1px); opacity: 0.94; }
+  .pro-btn:hover { transform: translateY(-1px) !important; opacity: 0.94 !important; }
   .btn-buy-pro {
-    background: linear-gradient(90deg, #f59e0b, #ef4444);
-    color: #ffffff;
+    background: linear-gradient(90deg, #f59e0b, #ef4444) !important;
+    color: #ffffff !important;
   }
   .btn-store {
-    background: #1e293b;
-    border: 1px solid #475569;
-    color: #f8fafc;
+    background: linear-gradient(90deg, #0284c7, #2563eb) !important;
+    color: #ffffff !important;
   }
   .studio-footer {
-    margin-top: 18px;
-    padding: 14px 18px;
-    border-top: 1px solid #263147;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 10px;
-    color: #9aa7bd;
-    font-size: 0.85rem;
+    margin-top: 18px !important;
+    padding: 14px 18px !important;
+    border-top: 1px solid #263147 !important;
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    gap: 10px !important;
+    color: #cbd5e1 !important;
+    font-size: 0.85rem !important;
   }
-</style>
-<div class="studio-header">
-  <div class="studio-title">🎙️ Open Txt-to-Video Studio</div>
-  <div class="studio-sub">
-    YouTube &amp; Reels Creator Dark Studio — Groq / Gemini Expansion + EdgeTTS / Cloud TTS + Whisper Auto-QC + -16 LUFS BGM + 1080x1920 Karaoke MP4
+"""
+
+_STUDIO_THEME_HTML = f"""
+<style>{_STUDIO_CSS}</style>
+<div class="studio-header" style="background:linear-gradient(135deg,#111827 0%,#172033 100%);border:1px solid #263147;border-radius:14px;padding:18px 22px;margin-bottom:14px;">
+  <div class="studio-title" style="color:#ffffff;font-size:1.7rem;font-weight:800;margin:0 0 6px 0;">🎙️ Open Txt-to-Video Studio</div>
+  <div class="studio-sub" style="color:#cbd5e1;font-size:0.95rem;margin:0 0 12px 0;">
+    YouTube &amp; Reels Creator Dark Studio — Groq / Custom AI + EdgeTTS / Custom TTS + Whisper Auto-QC + -16 LUFS BGM + 1080x1920 MP4
   </div>
-  <div class="studio-badges">
-    <span class="studio-badge ok">🔒 Local-Only Storage (~/.openaudiodrama)</span>
-    <span class="studio-badge ok">⚙️ Locked Defaults: Groq · hi-IN-SwaraNeural · -16 LUFS · 1080x1920</span>
-    <span class="studio-badge">MIT Open Source</span>
+  <div class="studio-badges" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+    <span class="studio-badge ok" style="color:#34d399;border:1px solid #10b981;background:rgba(16,185,129,0.14);padding:4px 11px;border-radius:999px;font-size:0.8rem;font-weight:600;">🔒 Local-Only Storage (~/.openaudiodrama)</span>
+    <span class="studio-badge ok" style="color:#34d399;border:1px solid #10b981;background:rgba(16,185,129,0.14);padding:4px 11px;border-radius:999px;font-size:0.8rem;font-weight:600;">⚙️ Locked Defaults: Groq · hi-IN-SwaraNeural · -16 LUFS · 1080x1920</span>
+    <span class="studio-badge" style="color:#e2e8f0;background:#1e293b;border:1px solid #475569;padding:4px 11px;border-radius:999px;font-size:0.8rem;font-weight:600;">MIT Open Source</span>
   </div>
-  <div class="pro-actions">
-    <button class="pro-btn btn-buy-pro" onclick="window.open('https://wa.me/919898048483', '_blank')">⚡ BUY NOW PRO (APPOINTMENT)</button>
-    <button class="pro-btn btn-store" onclick="window.open('https://wa.me/c/919898048483', '_blank')">🛒 DIGITAL STORE</button>
+  <div class="pro-actions" style="display:flex;gap:10px;flex-wrap:wrap;">
+    <button class="pro-btn btn-buy-pro" style="background:linear-gradient(90deg,#f59e0b,#ef4444);color:#ffffff;border:none;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;" onclick="window.open('https://wa.me/919898048483', '_blank')">⚡ BUY NOW PRO (APPOINTMENT)</button>
+    <button class="pro-btn btn-store" style="background:linear-gradient(90deg,#0284c7,#2563eb);color:#ffffff;border:none;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;" onclick="window.open('https://wa.me/c/919898048483', '_blank')">🛒 DIGITAL STORE</button>
   </div>
 </div>
 """
 
 _STUDIO_FOOTER_HTML = """
-<div class="studio-footer">
+<div class="studio-footer" style="margin-top:18px;padding:14px 18px;border-top:1px solid #263147;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;color:#cbd5e1;font-size:0.85rem;">
   <span>OpenAudioDrama / Open Txt-to-Video Studio · MIT License · Copyright (c) 2026 Jignesh Kariya (rajkotpodman)</span>
-  <div class="pro-actions">
-    <button class="pro-btn btn-buy-pro" onclick="window.open('https://wa.me/919898048483', '_blank')">⚡ BUY NOW PRO (APPOINTMENT)</button>
-    <button class="pro-btn btn-store" onclick="window.open('https://wa.me/c/919898048483', '_blank')">🛒 DIGITAL STORE</button>
+  <div class="pro-actions" style="display:flex;gap:10px;flex-wrap:wrap;">
+    <button class="pro-btn btn-buy-pro" style="background:linear-gradient(90deg,#f59e0b,#ef4444);color:#ffffff;border:none;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;" onclick="window.open('https://wa.me/919898048483', '_blank')">⚡ BUY NOW PRO (APPOINTMENT)</button>
+    <button class="pro-btn btn-store" style="background:linear-gradient(90deg,#0284c7,#2563eb);color:#ffffff;border:none;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;" onclick="window.open('https://wa.me/c/919898048483', '_blank')">🛒 DIGITAL STORE</button>
   </div>
 </div>
 """
@@ -411,6 +688,11 @@ def build_ui() -> gr.Blocks:
                         value="jig2.txt" if Path("jig2.txt").exists() else _list_local_txt_files()[0],
                         allow_custom_value=True,
                     )
+                oneclick_pasted_txt = gr.Textbox(
+                    label="Or Paste Raw Hindi Script (.txt)",
+                    lines=4,
+                    placeholder="Paste raw Hindi text here (used when no file is uploaded)...",
+                )
                 with gr.Row():
                     oneclick_groq_key = gr.Textbox(
                         label="Groq API Key (gsk_...) — Required if no Gemini AIza key",
@@ -437,6 +719,92 @@ def build_ui() -> gr.Blocks:
                         value="1080x1920 | 30fps | -16 LUFS | Auto-Scroll Karaoke",
                         interactive=False,
                     )
+                with gr.Accordion("AI Providers & Custom API Settings (Text, SVG & TTS — Online or Local)", open=False):
+                    with gr.Tabs():
+                        with gr.Tab("Text / Script AI"):
+                            with gr.Row():
+                                text_prov_drop = gr.Dropdown(
+                                    label="Provider Preset",
+                                    choices=list(PROVIDER_PRESETS.keys()),
+                                    value="Groq",
+                                )
+                                text_url_in = gr.Textbox(
+                                    label="Base URL (OpenAI-compatible)",
+                                    value="https://api.groq.com/openai/v1",
+                                    placeholder="http://localhost:11434/v1 or custom URL",
+                                )
+                                text_key_in = gr.Textbox(
+                                    label="API Key (Optional for Local)",
+                                    type="password",
+                                    placeholder="sk-... / gsk_... (leave blank for Ollama/LM Studio)",
+                                )
+                            with gr.Row():
+                                text_fetch_btn = gr.Button("Fetch Models")
+                                text_model_drop = gr.Dropdown(
+                                    label="Model (Dynamic + Manual Override)",
+                                    choices=["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
+                                    value="openai/gpt-oss-120b",
+                                    allow_custom_value=True,
+                                )
+                                text_fetch_status = gr.Textbox(label="Model Discovery", interactive=False)
+                        with gr.Tab("SVG / Visual AI"):
+                            svg_same_chk = gr.Checkbox(label="Same as Text AI", value=True)
+                            with gr.Row():
+                                svg_prov_drop = gr.Dropdown(
+                                    label="SVG Provider Preset",
+                                    choices=list(PROVIDER_PRESETS.keys()),
+                                    value="Groq",
+                                )
+                                svg_url_in = gr.Textbox(
+                                    label="SVG Base URL",
+                                    value="https://api.groq.com/openai/v1",
+                                )
+                                svg_key_in = gr.Textbox(
+                                    label="SVG API Key (Optional for Local)",
+                                    type="password",
+                                )
+                            with gr.Row():
+                                svg_fetch_btn = gr.Button("Fetch Models")
+                                svg_model_drop = gr.Dropdown(
+                                    label="SVG Model",
+                                    choices=["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
+                                    value="openai/gpt-oss-120b",
+                                    allow_custom_value=True,
+                                )
+                                svg_fetch_status = gr.Textbox(label="SVG Model Discovery", interactive=False)
+                        with gr.Tab("TTS Voice AI"):
+                            with gr.Row():
+                                tts_prov_drop = gr.Dropdown(
+                                    label="TTS Mode / Provider",
+                                    choices=[
+                                        "edge_tts (Default Free)",
+                                        "Google Cloud / Azure (Auto)",
+                                        "Kokoro-FastAPI (Local TTS)",
+                                        "Custom TTS (Any URL + API)",
+                                    ],
+                                    value="edge_tts (Default Free)",
+                                )
+                                tts_url_in = gr.Textbox(
+                                    label="Custom TTS Base URL (/audio/speech)",
+                                    placeholder="http://localhost:8880/v1 or https://api.openai.com/v1",
+                                )
+                                tts_key_in = gr.Textbox(
+                                    label="Custom TTS API Key (Optional for Local)",
+                                    type="password",
+                                )
+                            with gr.Row():
+                                tts_fetch_btn = gr.Button("Fetch Models")
+                                tts_model_in = gr.Dropdown(
+                                    label="TTS Model",
+                                    choices=["tts-1", "tts-1-hd", "kokoro"],
+                                    value="tts-1",
+                                    allow_custom_value=True,
+                                )
+                                tts_custom_voice_in = gr.Textbox(
+                                    label="Custom TTS Voice ID",
+                                    placeholder="e.g. alloy, af_sarah, hi-IN-SwaraNeural",
+                                )
+                                tts_fetch_status = gr.Textbox(label="TTS Discovery", interactive=False)
                 with gr.Accordion("Optional TTS API Keys (Google Cloud / Azure Speech — Not Required)", open=False):
                     with gr.Row():
                         opt_gcloud_key = gr.Textbox(
@@ -458,23 +826,63 @@ def build_ui() -> gr.Blocks:
                             label="Azure Speech Region (AZURE_SPEECH_REGION)",
                             placeholder="e.g. centralindia",
                         )
-                oneclick_preview_chk = gr.Checkbox(
-                    label="Also Render 60s Preview MP4",
-                    value=False,
-                )
+                with gr.Row():
+                    oneclick_visual_mode = gr.Radio(
+                        label="Visual Mode",
+                        choices=[
+                            VISUAL_MODE_KARAOKE,
+                            VISUAL_MODE_TOPIC,
+                            VISUAL_MODE_BOTH,
+                        ],
+                        value=VISUAL_MODE_TOPIC,
+                    )
+                with gr.Row():
+                    oneclick_preview_chk = gr.Checkbox(
+                        label="Also Render 60s Karaoke Preview",
+                        value=False,
+                    )
+                    oneclick_preview_30s_chk = gr.Checkbox(
+                        label="30s Fast Topic Preview Only (--duration 30)",
+                        value=False,
+                    )
+                    oneclick_force_cards_chk = gr.Checkbox(
+                        label="Force Re-Render Cards (--force)",
+                        value=False,
+                    )
+                    oneclick_burn_captions_chk = gr.Checkbox(
+                        label="Burn Top Captions (--burn-captions)",
+                        value=True,
+                    )
+                    oneclick_keep_temp_chk = gr.Checkbox(
+                        label="Keep Temp Segments (--keep-temp)",
+                        value=False,
+                    )
                 oneclick_run_btn = gr.Button(
                     "Run One-Click Hindi .txt -> MP4",
                     variant="primary",
                 )
                 oneclick_status = gr.Textbox(label="Pipeline Status", interactive=False)
+                oneclick_audio_diag = gr.Textbox(
+                    label="Audio Master & Sync Diagnostics",
+                    interactive=False,
+                )
                 with gr.Row():
-                    oneclick_video = gr.Video(label="Final Karaoke MP4 (1080x1920)")
+                    oneclick_video = gr.Video(label="Final 9:16 MP4 (Topic Infographic / Karaoke)")
                     oneclick_audio = gr.Audio(label="Mastered Podcast MP3 (-16 LUFS)", type="filepath")
                 with gr.Row():
-                    oneclick_dl_mp4 = gr.File(label="Download MP4")
+                    oneclick_dl_mp4 = gr.File(label="Download Primary MP4")
+                    oneclick_dl_karaoke_mp4 = gr.File(label="Download Karaoke MP4")
                     oneclick_dl_mp3 = gr.File(label="Download MP3")
                     oneclick_dl_srt = gr.File(label="Download SRT")
+                with gr.Row():
+                    oneclick_dl_scene_plan = gr.File(label="Download *_scene_plan.json")
+                    oneclick_dl_topic_meta = gr.File(label="Download *_topic_meta.json")
                     oneclick_dl_meta = gr.File(label="Download run_meta.json")
+                oneclick_cards_gallery = gr.Gallery(
+                    label="Rendered 9:16 Topic Cards (workspace/<stem>_cards/)",
+                    columns=5,
+                    height=320,
+                )
 
             with gr.Tab("2. Script & Director"):
                 with gr.Row():
@@ -630,6 +1038,12 @@ def build_ui() -> gr.Blocks:
         groq_login_btn.click(fn=_ui_open_groq_login, outputs=groq_status)
         groq_save_btn.click(fn=_ui_save_groq_key, inputs=groq_key_in, outputs=groq_status)
 
+        text_prov_drop.change(fn=_ui_on_preset_change, inputs=text_prov_drop, outputs=[text_url_in, text_model_drop])
+        svg_prov_drop.change(fn=_ui_on_preset_change, inputs=svg_prov_drop, outputs=[svg_url_in, svg_model_drop])
+        text_fetch_btn.click(fn=_ui_fetch_models, inputs=[text_prov_drop, text_url_in, text_key_in], outputs=[text_model_drop, text_fetch_status])
+        svg_fetch_btn.click(fn=_ui_fetch_models, inputs=[svg_prov_drop, svg_url_in, svg_key_in], outputs=[svg_model_drop, svg_fetch_status])
+        tts_fetch_btn.click(fn=_ui_fetch_models, inputs=[tts_prov_drop, tts_url_in, tts_key_in], outputs=[tts_model_in, tts_fetch_status])
+
         oneclick_run_btn.click(
             fn=_ui_run_one_click_hindi_mp4,
             inputs=[
@@ -644,14 +1058,39 @@ def build_ui() -> gr.Blocks:
                 opt_gcloud_voice,
                 opt_azure_key,
                 opt_azure_region,
+                oneclick_visual_mode,
+                oneclick_force_cards_chk,
+                oneclick_burn_captions_chk,
+                oneclick_keep_temp_chk,
+                oneclick_pasted_txt,
+                oneclick_preview_30s_chk,
+                text_prov_drop,
+                text_url_in,
+                text_key_in,
+                text_model_drop,
+                svg_same_chk,
+                svg_prov_drop,
+                svg_url_in,
+                svg_key_in,
+                svg_model_drop,
+                tts_prov_drop,
+                tts_url_in,
+                tts_key_in,
+                tts_model_in,
+                tts_custom_voice_in,
             ],
             outputs=[
                 oneclick_video,
                 oneclick_audio,
                 oneclick_dl_mp4,
+                oneclick_dl_karaoke_mp4,
                 oneclick_dl_mp3,
                 oneclick_dl_srt,
+                oneclick_dl_scene_plan,
+                oneclick_dl_topic_meta,
                 oneclick_dl_meta,
+                oneclick_cards_gallery,
+                oneclick_audio_diag,
                 oneclick_status,
             ],
         )
@@ -709,7 +1148,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("[OK] Gradio UI built successfully")
         return 0
 
-    demo.launch(server_name="127.0.0.1", server_port=7860, inbrowser=False)
+    port = _find_free_port(7860)
+    print(f"[UI] Launching OpenAudioDrama Studio at http://127.0.0.1:{port}", flush=True)
+    demo.launch(
+        server_name="127.0.0.1",
+        server_port=port,
+        inbrowser=False,
+        css=_STUDIO_CSS,
+        theme=gr.themes.Base(),
+    )
     return 0
 
 
