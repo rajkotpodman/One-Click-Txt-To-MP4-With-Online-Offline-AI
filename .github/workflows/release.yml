@@ -23,7 +23,7 @@ jobs:
         run: choco install innosetup -y
       - name: Build Windows Setup EXE
         run: iscc packaging\windows\installer.iss
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-installer
           path: dist/Open-Txt-To-Video-Studio-Setup-win64.exe
@@ -39,7 +39,7 @@ jobs:
         run: |
           chmod +x packaging/macos/build_dmg.sh
           ./packaging/macos/build_dmg.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos-installer
           path: dist/Open-Txt-To-Video-Studio-macos.zip
@@ -62,7 +62,7 @@ jobs:
         run: |
           chmod +x packaging/linux/build_appimage.sh
           APPIMAGE_EXTRACT_AND_RUN=1 ./packaging/linux/build_appimage.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux-installer
           path: dist/Open-Txt-To-Video-Studio-x86_64.AppImage
