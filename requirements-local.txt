@@ -6,4 +6,4 @@ faster-whisper>=1.2.0
 jiwer>=3.0.4
 gradio>=5.0.0
 imageio-ffmpeg>=0.5.1
-pytest>=8.0.0
+pytest>=9.2.0
