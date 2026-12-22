@@ -8,6 +8,16 @@ Turn any `.txt` script (Hindi, English, or multilingual) into a **1080x1920 30fp
 
 ---
 
+## Live Playable Output Example (1080x1920 · 30s Preview)
+
+<video src="https://github.com/rajkotpodman/One-Click-Txt-To-MP4-With-Online-Offline-AI/releases/download/v1.0.0/jig2_topic_preview_30s.mp4" controls width="360"></video>
+
+https://github.com/rajkotpodman/One-Click-Txt-To-MP4-With-Online-Offline-AI/releases/download/v1.0.0/jig2_topic_preview_30s.mp4
+
+> *Generated from a raw Hindi `.txt` script: uniform `hi-IN-SwaraNeural` narration + `-16 LUFS` single BGM bed + Dark-Studio Line-Art SVG + 5-second beat pacing + locked top single-line captions (`MarginV=85`).*
+
+---
+
 ## Core Architecture
 
 1. **Universal AI Providers (`openaudiodrama/ai_providers.py`):**
